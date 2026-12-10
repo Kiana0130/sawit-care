@@ -1,0 +1,11 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const screen = fs.readFileSync('app/(tabs)/map.tsx', 'utf8');
+const map = fs.readFileSync('components/tree-map.native.tsx', 'utf8');
+assert.match(screen, /loadMapTrees\(manager\.list\)/);
+assert.match(screen, /<TreeMap trees=\{mapTrees\}/);
+assert.match(screen, /Peta tidak dapat dimuat/);
+assert.match(map, /<Marker/);
+assert.match(map, /tree\.name/);
+assert.doesNotMatch(map, /penyakit|disease/i);
+console.log('tree map wiring passed');

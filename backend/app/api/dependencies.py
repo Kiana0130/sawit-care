@@ -48,7 +48,11 @@ def effective_plan(user: User) -> str:
 
 
 def user_response(user: User) -> UserResponse:
-    return UserResponse(id=str(user.id), name=user.name, email=user.email, plan=effective_plan(user))
+    plan = effective_plan(user)
+    expiry = user.pro_expires_at if plan == "pro" else None
+    if expiry is not None and expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    return UserResponse(id=str(user.id), name=user.name, email=user.email, plan=plan, subscription_end_date=expiry.isoformat() if expiry else None)
 
 
 def refresh_expiry() -> datetime:

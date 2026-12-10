@@ -70,10 +70,15 @@ def hash_refresh_token(token: str) -> str:
 
 
 def validate_runtime_settings() -> None:
+    if settings.jwt_algorithm not in {"HS256", "HS384", "HS512"}:
+        raise RuntimeError("JWT_ALGORITHM must be HS256, HS384, or HS512")
+    if getattr(settings, "deployment", False) and settings.environment.lower() not in {"production", "sandbox", "staging"}:
+        raise RuntimeError("ENVIRONMENT must be production, staging, or sandbox in deployment")
     if settings.environment.lower() == "development":
         return
 
-    if len(settings.jwt_secret_key.encode("utf-8")) < 32:
-        raise RuntimeError("JWT_SECRET_KEY must contain at least 32 bytes outside development")
-    if settings.jwt_secret_key == "development-only-secret-change-before-deploy-32-bytes":
+    key = settings.jwt_secret_key
+    if len(key.strip().encode("utf-8")) < 32:
+        raise RuntimeError("JWT_SECRET_KEY must contain at least 32 non-padding bytes outside development")
+    if key.strip() == "development-only-secret-change-before-deploy-32-bytes":
         raise RuntimeError("JWT_SECRET_KEY must be changed outside development")

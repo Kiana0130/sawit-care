@@ -1,27 +1,81 @@
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { SymbolView } from 'expo-symbols';
-import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { randomUUID } from 'expo-crypto';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { showMessage } from '@/lib/feedback';
-import { ScanApiError, submitScan } from '@/lib/scan-api';
+import { showConfirm, showMessage, showPermissionDenied } from '@/lib/feedback';
+import { request } from '@/lib/api';
+import { attachScanToTree } from '@/lib/tree-rescan';
+import { ScanApiError, submitScan, getScanByClientId, type ScanPhotoSource } from '@/lib/scan-api';
+
+import { pendingScans } from '@/lib/pending-scan-storage';
+import { useAuth } from '@/providers/auth-provider';
 
 const PRIMARY = '#1B5E20';
 
-export default function ScanScreen() {
+export default function ScanScreen({ treeId, referencePhoto, referenceState, onRetryReference }: { treeId?: string; referencePhoto?: ScanPhotoSource | null; referenceState?: string; onRetryReference?: () => void } = {}) {
   const [image, setImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [loading, setLoading] = useState(false);
+  const { user, tokenGeneration } = useAuth();
+  const account = user?.id ?? '';
+  const currentAccount = useRef(account);
+  const currentSession = useRef(tokenGeneration);
+  const [pending, setPending] = useState<string | null>(null);
+  const [readyAccount, setReadyAccount] = useState('');
+  const [storageError, setStorageError] = useState(false);
+  const [experiment, setExperiment] = useState<{ uri: string; generation: number; scores: Record<string, number> } | null>(null);
+  const [experimentLoading, setExperimentLoading] = useState(false);
+  useEffect(() => {
+    currentAccount.current = account;
+    currentSession.current = tokenGeneration;
+    let active = true;
+    // Reset account-bound state before loading the next account's pending marker.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setReadyAccount(''); setPending(null); setStorageError(false); setImage(null); setExperiment(null); setExperimentLoading(false);
+    if (account) pendingScans.get(account).then(value => {
+      if (active) { setPending(value); setReadyAccount(account); }
+    }).catch(() => { if (active) setStorageError(true); });
+    return () => { active = false; };
+  }, [account, tokenGeneration]);
+
+  const recoverPendingScan = async () => {
+    if (!account || readyAccount !== account) return;
+    setLoading(true);
+    try {
+      const result = await pendingScans.recoverWithTree(account, async clientId => {
+        if (currentAccount.current !== account) throw new Error('Account changed');
+        const result = await getScanByClientId(clientId, tokenGeneration);
+        if (currentAccount.current !== account) throw new Error('Account changed');
+        return result;
+      }, async (targetTree, scanId) => {
+        if (currentAccount.current !== account) throw new Error('Account changed');
+        await attachScanToTree((path, init) => request(path, init, tokenGeneration), targetTree, scanId);
+        if (currentAccount.current !== account) throw new Error('Account changed');
+      });
+      if (currentAccount.current === account) { setPending(null); router.push({ pathname: '/scan-detail', params: { id: result.id, ...(result.treeId ? { treeId: result.treeId } : {}) } }); }
+    } catch (cause) {
+      if (currentAccount.current === account) {
+        if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'HISTORY_UPGRADE_REQUIRED') showMessage('Scan sudah tersimpan', 'Scan lebih dari 7 hari tersimpan, tetapi hanya dapat dibuka dengan PRO aktif. Status tetap disimpan agar dapat diperiksa kembali.');
+        else showMessage('Belum dapat dipastikan', 'Scan atau hubungan ke pohon belum dapat dipastikan. Coba periksa lagi nanti; foto mungkin sudah tersimpan di riwayat.');
+      }
+    } finally { setLoading(false); }
+  };
+  const forgetPending = () => showConfirm('Mulai scan baru?', 'Scan sebelumnya mungkin sudah tersimpan atau masih diproses. Periksa riwayat terlebih dahulu. Melanjutkan dapat membuat scan duplikat.', 'Saya mengerti', () => {
+    if (currentAccount.current !== account) return;
+    void pendingScans.discard(account).then(() => { if (currentAccount.current === account) setPending(null); }).catch(() => showMessage('Penyimpanan tidak tersedia', 'Tidak dapat menghapus status scan. Coba lagi.'));
+  });
 
   const takePhoto = async () => {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        showMessage('Izin ditolak', 'Aplikasi memerlukan izin kamera untuk memfoto daun.');
+        showPermissionDenied('kamera');
         return;
       }
       const result = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [4, 3], quality: 0.8 });
-      if (!result.canceled) setImage(result.assets[0]);
+      if (!result.canceled && currentAccount.current === account && currentSession.current === tokenGeneration) setImage(result.assets[0]);
     } catch {
       showMessage('Kamera tidak tersedia', 'Tidak dapat membuka kamera. Silakan coba lagi.');
     }
@@ -31,33 +85,65 @@ export default function ScanScreen() {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        showMessage('Izin ditolak', 'Aplikasi memerlukan izin untuk mengakses galeri foto.');
+        showPermissionDenied('galeri foto');
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [4, 3], quality: 0.8 });
-      if (!result.canceled) setImage(result.assets[0]);
+      if (!result.canceled && currentAccount.current === account && currentSession.current === tokenGeneration) setImage(result.assets[0]);
     } catch {
       showMessage('Galeri tidak tersedia', 'Tidak dapat membuka galeri. Silakan coba lagi.');
     }
   };
 
+  const testModel = () => {
+    if (!image || !account || experimentLoading) return;
+    const selected = image.uri;
+    showConfirm('Uji model eksperimental', 'Foto akan dikirim ke server untuk pengujian. Skor mentah tidak andal dan bukan probabilitas terkalibrasi, bukan diagnosis dan tidak boleh digunakan untuk keputusan atau perawatan. Hasil tidak tersimpan dalam riwayat atau scan; foto dapat diproses sementara di server. Lanjutkan?', 'Kirim untuk uji', () => {
+      if (currentAccount.current !== account || currentSession.current !== tokenGeneration) return;
+      setExperiment(null); setExperimentLoading(true);
+      void import('@/lib/experimental-classify').then(module => module.classifyExperimental(selected, tokenGeneration)).then(scores => {
+        if (currentAccount.current === account && currentSession.current === tokenGeneration) setExperiment({ uri: selected, generation: tokenGeneration, scores });
+      }).catch((error: unknown) => {
+        if (currentAccount.current !== account || currentSession.current !== tokenGeneration) return;
+        const status = error && typeof error === 'object' && 'status' in error ? error.status : 0;
+        showMessage('Uji eksperimental gagal', status === 404 ? 'Fitur eksperimen dinonaktifkan atau tidak tersedia di server.' : status === 503 ? 'Model eksperimental tidak tersedia di server.' : status === 401 ? 'Sesi berakhir. Silakan login kembali.' : 'Foto atau layanan tidak dapat diproses. Periksa koneksi dan coba lagi.');
+      }).finally(() => { if (currentAccount.current === account && currentSession.current === tokenGeneration) setExperimentLoading(false); });
+    });
+  };
+
   const submit = async () => {
+    if (!account || readyAccount !== account || pending || storageError) return;
     if (!image) {
       showMessage('Pilih foto', 'Ambil foto atau pilih gambar daun sebelum menyimpan.');
       return;
     }
     setLoading(true);
     try {
-      const quota = await import('@/lib/scan-api').then((module) => module.getScanQuota());
+      const quota = await import('@/lib/scan-api').then((module) => module.getScanQuota(tokenGeneration));
       if (quota.remaining === 0) {
         showMessage('Kuota habis', 'Kuota scan harian Anda sudah digunakan. Coba lagi besok pukul 00.00 WITA.');
         return;
       }
-      const saved = await submitScan(image.uri);
-      router.push({ pathname: '/scan-detail', params: { id: saved.id } });
+      if (currentAccount.current !== account) return;
+      const clientId = randomUUID();
+      const saved = await pendingScans.upload(account, clientId, () => submitScan(image.uri, clientId, async () => {
+        if (currentAccount.current !== account) throw new Error('Account changed');
+      }, tokenGeneration), error => error instanceof ScanApiError && error.code !== 'SESSION_CHANGED' && error.code !== 'HISTORY_UPGRADE_REQUIRED' && (error.code === 'IMAGE_QUALITY' || (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429)), treeId, async (targetTree, scanId) => {
+        if (currentAccount.current !== account) throw new Error('Account changed');
+        await attachScanToTree((path, init) => request(path, init, tokenGeneration), targetTree, scanId);
+        if (currentAccount.current !== account) throw new Error('Account changed');
+      });
+      if (currentAccount.current !== account) return;
+      router.push({ pathname: '/scan-detail', params: { id: saved.id, ...(treeId ? { treeId } : {}) } });
     } catch (cause) {
-      const message = cause instanceof ScanApiError ? cause.message : 'Foto gagal dikirim. Periksa koneksi, lalu coba lagi.';
-      showMessage('Scan belum tersimpan', message);
+      if (currentAccount.current !== account) return;
+      try {
+        const value = await pendingScans.get(account);
+        setPending(value);
+        if (value) { showMessage('Status scan belum pasti', 'Periksa status scan sebelum mengirim ulang. Scan mungkin sudah tersimpan.'); return; }
+      } catch { setStorageError(true); }
+      const message = cause instanceof ScanApiError ? cause.message : 'Penyimpanan atau pengiriman tidak tersedia. Coba lagi.';
+      showMessage('Scan tidak dapat dikirim', message);
     } finally {
       setLoading(false);
     }
@@ -67,25 +153,48 @@ export default function ScanScreen() {
     return <View style={styles.loadingContainer}><ActivityIndicator size="large" color={PRIMARY} /><Text style={styles.loadingText}>Menyimpan foto...</Text><Text style={styles.loadingSubtext}>Belum ada model AI; foto akan disimpan sebagai menunggu hasil.</Text></View>;
   }
 
+  const submitDisabled = !account || readyAccount !== account || !!pending || storageError;
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
       <Text style={styles.headerTitle}>Pindai Daun Sawit</Text>
-      <View style={styles.imageContainer}>
+      <Text style={styles.prototypeNote}>Untuk memeriksa kiriman yang belum pasti, penanda pemulihan berisi ID scan dan bila ada ID pohon disimpan di perangkat, bukan foto. Di browser data ini tidak terenkripsi dan dapat dibaca pengguna perangkat atau skrip situs; jangan gunakan perangkat bersama. Di aplikasi, data dilindungi penyimpanan aman perangkat. Keluar akun tidak menghapus penanda yang belum selesai; penanda dihapus setelah pemulihan berhasil, penolakan pasti, atau Anda memilih mulai ulang dengan risiko duplikat. Menghapus data browser atau uninstall dapat menghilangkan pemulihan (di iOS data dapat tetap tersimpan setelah uninstall).</Text>
+      {storageError && <Text>Penyimpanan tidak tersedia. Tutup dan buka kembali layar ini sebelum mengirim scan.</Text>}
+      {pending && readyAccount === account && <View style={styles.pendingCard}>
+        <Text style={styles.pendingNotice}>Status scan sebelumnya belum pasti. Periksa status atau riwayat sebelum membuat scan baru.</Text>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.recoveryButton, pressed && styles.pressed]} onPress={recoverPendingScan}><Text style={styles.recoveryText}>Periksa status scan</Text></Pressable>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.riskyButton, pressed && styles.pressed]} onPress={forgetPending}><Text style={styles.riskyText}>Mulai scan baru meski berisiko duplikat</Text></Pressable>
+      </View>}
+      {treeId ? <View style={styles.compare}>
+        <View style={styles.compareItem}><Text>Foto sebelumnya (terbaru, sebagai acuan)</Text>{referencePhoto ? <Image source={referencePhoto} style={styles.comparePhoto} /> : <><Text>{referenceState}</Text>{referenceState?.includes('tidak dapat') && <Pressable accessibilityRole="button" onPress={onRetryReference} style={styles.retryReference}><Text style={styles.buttonSecondaryText}>Coba lagi</Text></Pressable>}</>}</View>
+        <View style={styles.compareItem}><Text>Foto baru</Text>{image ? <Image source={{ uri: image.uri }} style={styles.comparePhoto} /> : <Text>Belum ada foto dipilih</Text>}</View>
+      </View> : <View style={styles.imageContainer}>
         {image ? <Image source={{ uri: image.uri }} style={styles.image} /> : <View style={styles.placeholder}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor="#9E9E9E" size={48} /><Text style={styles.placeholderText}>Belum ada foto dipilih</Text></View>}
-      </View>
-      <View style={styles.hint}><SymbolView name={{ ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }} tintColor="#616161" size={16} /><Text style={styles.hintText}>Tips: Pastikan pencahayaan cukup dan fokus pada daun.</Text></View>
+      </View>}
+      <View style={styles.hint}><SymbolView name={{ ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }} tintColor="#616161" size={16} /><Text style={styles.hintText}>Foto dari dekat bagian daun yang ingin diperiksa, bukan seluruh pohon atau pelepah. Isi sebagian besar bingkai dengan bagian tersebut; sertakan area yang berubah warna dan sekitarnya. Gunakan cahaya cukup tanpa silau, ketuk untuk fokus bila tersedia, dan pegang kamera stabil. Periksa hasilnya; ambil ulang jika buram.</Text></View>
+      <Text style={styles.prototypeNote}>Pemeriksaan kualitas belum terkalibrasi: foto yang baik bisa ditolak dan foto yang buruk bisa lolos. Pemeriksaan tidak memastikan adanya daun atau kelayakan diagnosis.</Text>
       <View style={styles.buttonRow}>
-        <Pressable style={[styles.buttonSecondary, styles.buttonHalf]} onPress={takePhoto}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Ambil Foto</Text></Pressable>
-        <Pressable style={[styles.buttonSecondary, styles.buttonHalf]} onPress={pickImage}><SymbolView name={{ ios: 'photo', android: 'photo_library', web: 'photo_library' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Galeri</Text></Pressable>
+        <Pressable accessibilityRole="button" style={[styles.buttonSecondary, styles.buttonHalf]} onPress={takePhoto}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Ambil Foto</Text></Pressable>
+        <Pressable accessibilityRole="button" style={[styles.buttonSecondary, styles.buttonHalf]} onPress={pickImage}><SymbolView name={{ ios: 'photo', android: 'photo_library', web: 'photo_library' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Galeri</Text></Pressable>
       </View>
-      <Pressable style={({ pressed }) => [styles.buttonPrimary, pressed && styles.pressed]} onPress={submit}><SymbolView name={{ ios: 'square.and.arrow.up', android: 'upload', web: 'upload' }} tintColor="#FFFFFF" size={19} /><Text style={styles.buttonPrimaryText}>Simpan Foto Scan</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled: !image || !account || experimentLoading }} disabled={!image || !account || experimentLoading} style={[styles.buttonSecondary, (!image || !account || experimentLoading) && styles.buttonDisabled]} onPress={testModel}><Text style={styles.buttonSecondaryText}>{experimentLoading ? 'Menguji model...' : 'Uji model eksperimental (opsional)'}</Text></Pressable>
+      {experiment && image?.uri === experiment.uri && tokenGeneration === experiment.generation && <View style={styles.pendingCard}><Text style={styles.pendingNotice}>Skor mentah eksperimen — tidak andal, bukan probabilitas terkalibrasi dan bukan diagnosis. Jangan gunakan untuk keputusan atau perawatan. Hasil tidak tersimpan.</Text>{Object.entries(experiment.scores).map(([name, score]) => <Text key={name}>{name}: {score.toFixed(6)}</Text>)}</View>}
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitDisabled }} style={({ pressed }) => [styles.buttonPrimary, submitDisabled && styles.buttonDisabled, pressed && !submitDisabled && styles.pressed]} onPress={submit} disabled={submitDisabled}><SymbolView name={{ ios: 'square.and.arrow.up', android: 'upload', web: 'upload' }} tintColor="#FFFFFF" size={19} /><Text style={styles.buttonPrimaryText}>Simpan Foto Scan</Text></Pressable>
       <Text style={styles.prototypeNote}>Foto tersimpan sebagai menunggu model AI. Ini bukan hasil diagnosis.</Text>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F5F5', padding: 20, paddingTop: 60 },
+  retryReference: { minWidth: 48, minHeight: 48, justifyContent: 'center' },
+  compare: { flexDirection: 'row', gap: 12, marginBottom: 16 }, compareItem: { flex: 1, gap: 8 }, comparePhoto: { width: '100%', height: 200, borderRadius: 8 },
+  scroll: { flex: 1, backgroundColor: '#F5F5F5' }, container: { flexGrow: 1, padding: 20, paddingTop: 60 },
+  pendingCard: { backgroundColor: '#FFF8E8', borderColor: '#B86E00', borderWidth: 1, borderRadius: 12, padding: 12, gap: 10, marginBottom: 16 },
+  pendingNotice: { color: '#593500', fontSize: 14, lineHeight: 20 },
+  recoveryButton: { minHeight: 48, backgroundColor: PRIMARY, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 10 },
+  recoveryText: { color: '#FFF', fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  riskyButton: { minHeight: 48, backgroundColor: '#FFF', borderColor: '#A13B1C', borderWidth: 2, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 10 },
+  riskyText: { color: '#8A2E14', fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  buttonDisabled: { backgroundColor: '#767676' },
   headerTitle: { fontSize: 24, fontWeight: '800', color: '#212121', marginBottom: 20, textAlign: 'center' },
   imageContainer: { backgroundColor: '#FFF', borderRadius: 16, height: 300, justifyContent: 'center', alignItems: 'center', marginBottom: 16, overflow: 'hidden', elevation: 2, borderWidth: 1, borderColor: '#E0E0E0' }, image: { width: '100%', height: '100%' }, placeholder: { alignItems: 'center', gap: 8 }, placeholderText: { color: '#9E9E9E', fontSize: 16 },
   hint: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginBottom: 24 }, hintText: { color: '#616161', flex: 1, fontSize: 13, textAlign: 'center' }, buttonRow: { flexDirection: 'row', gap: 12, marginBottom: 12 }, buttonHalf: { flex: 1 },

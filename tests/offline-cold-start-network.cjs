@@ -1,0 +1,17 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const source = ts.transpileModule(fs.readFileSync('providers/auth-provider.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+let effect; let cleared = 0;
+const react = { createContext: () => ({ Provider: 'provider' }), useState: value => [value, () => {}], useCallback: fn => fn, useEffect: fn => { effect = fn; }, useMemo: fn => fn() };
+const mocks = { react, 'react/jsx-runtime': { jsx: (type, props) => ({ type, props }) }, 'expo-router': { router: {} }, '@/lib/auth-storage': { getAccessToken: async () => 'token', clearTokens: async () => { cleared++; } }, '@/lib/api': { getProfile: async () => { throw { status: 0, code: 'NETWORK_ERROR' }; } }, '@/lib/offline-storage': { readCache: {} } };
+mocks['@/lib/network-authorization'] = { setServerAuthorized() {} }; mocks['@/lib/offline-identity'] = { offlineIdentity: { restore: async () => null } }; mocks['@/lib/auth-storage'].getRefreshToken = async () => 'refresh';
+mocks['@/lib/api'].getSessionGeneration = () => 0;
+mocks['@/lib/auth-storage'].isLogoutMarked = async () => false;
+mocks['@/lib/api'].clearSessionTokens = async generation => { assert.equal(generation, 0); await mocks['@/lib/auth-storage'].clearTokens(); };
+const mod = { exports: {} };
+vm.runInThisContext('(function(require,module,exports){' + source + '\n})')(name => mocks[name], mod, mod.exports);
+mod.exports.AuthProvider({});
+effect();
+setTimeout(() => { try { assert.equal(cleared, 0, 'network failure must not erase tokens'); console.log('cold-start network failure preserves tokens'); } catch (error) { console.error(error); process.exitCode = 1; } }, 20);

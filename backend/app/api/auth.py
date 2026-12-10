@@ -2,11 +2,14 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ensure_unique_email, get_current_user, password_matches, refresh_expiry, user_response
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.email_conflict import is_email_conflict
+from app.core.rate_limit import limit_account_requests
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -38,20 +41,26 @@ async def persist_refresh_token(db: AsyncSession, user: User) -> str:
     return raw_refresh
 
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_account_requests)])
 async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db)) -> AuthResponse:
     existing_user = await db.scalar(select(User).where(User.email == payload.email))
     ensure_unique_email(existing_user)
 
     user = User(name=payload.name, email=payload.email, password_hash=hash_password(payload.password), plan="free")
     db.add(user)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        if is_email_conflict(exc):
+            raise HTTPException(status_code=409, detail="EMAIL_ALREADY_EXISTS") from exc
+        raise
     raw_refresh = await persist_refresh_token(db, user)
     await db.commit()
     return auth_response(user, raw_refresh)
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post("/login", response_model=AuthResponse, dependencies=[Depends(limit_account_requests)])
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> AuthResponse:
     user = await db.scalar(select(User).where(User.email == payload.email).with_for_update())
     if user is None or not password_matches(payload.password, user.password_hash):
@@ -64,7 +73,7 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> Au
     return auth_response(user, raw_refresh)
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh", response_model=TokenResponse, dependencies=[Depends(limit_account_requests)])
 async def refresh(payload: RefreshRequest, db: AsyncSession = Depends(get_db)) -> TokenResponse:
     token_hash = hash_refresh_token(payload.refresh_token)
     # All session issuance and password changes lock the user first.
@@ -97,6 +106,12 @@ async def me(user: User = Depends(get_current_user)) -> UserResponse:
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+    # Serialize with login, refresh, and password changes before revoking.
+    previous_version = user.session_version
+    user = await db.scalar(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True))
+    if user is None or user.session_version != previous_version:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="UNAUTHENTICATED")
+    user.session_version += 1
     result = await db.execute(select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)))
     for token in result.scalars():
         token.revoked_at = datetime.now(timezone.utc)

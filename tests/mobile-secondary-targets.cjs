@@ -1,0 +1,10 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const read = p => fs.readFileSync(p, 'utf8');
+assert.match(read('app/(tabs)/map.tsx'), /link: \{ minHeight: 48, minWidth: 48/);
+assert.match(read('app/(tabs)/map.tsx'), /danger: \{ minHeight: 48, minWidth: 48/);
+assert.match(read('app/(tabs)/profile.tsx'), /visibility: \{[^}]*minWidth: 48/);
+assert.match(read('app/scan-detail.tsx'), /accessibilityState=\{\{ selected: selectedTree === t.id/);
+assert.match(read('components/main-map-location.tsx'), /style=\{styles.hideButton\}/);
+assert.match(read('app/result.tsx'), /<Pressable accessibilityRole="button"/);
+console.log('secondary mobile target source checks passed');

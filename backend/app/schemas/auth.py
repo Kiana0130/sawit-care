@@ -5,7 +5,7 @@ class RegisterRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str = Field(min_length=2, max_length=100)
-    email: EmailStr
+    email: EmailStr = Field(max_length=150)
     password: str = Field(min_length=12, max_length=128)
 
     @field_validator("email")

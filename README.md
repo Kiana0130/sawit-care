@@ -69,7 +69,7 @@ Perintah `cp` juga hanya untuk penyiapan pertama. Edit `.env` di root proyek dan
 EXPO_PUBLIC_API_URL=http://192.168.1.10:8000/v1
 ```
 
-Ganti `192.168.1.10` dengan IP komputer sendiri; pada Linux, `hostname -I` bisa membantu menemukannya. Jangan gunakan `localhost` untuk HP fisik karena itu menunjuk ke HP, bukan komputer. HP dan komputer harus dapat saling terhubung, biasanya melalui Wi-Fi yang sama.
+Ganti `192.168.1.10` dengan IP komputer sendiri; pada Linux, `ip -4 addr show` bisa membantu menemukannya: cari alamat `inet` pada antarmuka Wi-Fi, bukan `127.0.0.1` atau jaringan Docker. Jangan gunakan `localhost` untuk HP fisik karena itu menunjuk ke HP, bukan komputer. HP dan komputer harus dapat saling terhubung, biasanya melalui Wi-Fi yang sama.
 
 Sebelum membuka aplikasi, coba buka `http://<IP-KOMPUTER>:8000/v1/health` melalui browser HP. Jika gagal, periksa server API, jaringan, VPN, dan firewall komputer. `EXPO_PUBLIC_*` disertakan dalam aplikasi, jadi jangan simpan rahasia di sana.
 
@@ -82,6 +82,43 @@ npx expo start
 ```
 
 Buka Expo Go di HP dan pindai QR code yang muncul. Jika `.env` root berubah, hentikan dan jalankan ulang Expo; bila perlu gunakan `npx expo start --clear`. Jika Metro sulit diakses melalui jaringan lokal, coba `npx expo start --tunnel`. **Tunnel Expo hanya meneruskan server Expo, bukan API**: alamat backend tetap harus dapat dijangkau HP.
+
+### Panduan testing di HP
+
+Untuk menjalankan ulang setelah penyiapan pertama, buka dua terminal terpisah:
+
+**Terminal 1 — database dan backend:**
+
+```bash
+cd /home/kiana/sawit-care/backend
+source .venv/bin/activate
+docker compose up -d postgres
+alembic current
+alembic heads
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Pastikan revisi `current` sama dengan `head`. Jika berbeda, periksa database yang dipakai dan buat backup sebelum menjalankan `alembic upgrade head`. Jangan menjalankan dua server pada port yang sama. Biarkan terminal backend terbuka.
+
+**Terminal 2 — aplikasi:**
+
+```bash
+cd /home/kiana/sawit-care
+npx expo start --clear
+```
+
+Buka alamat health API melalui browser HP terlebih dahulu, kemudian pindai QR Metro dengan Expo Go yang kompatibel. Jika Expo Go tidak mendukung SDK atau modul native yang dibutuhkan, gunakan development build yang sesuai; jangan anggap fitur native sudah terbukti dari browser.
+
+Gunakan akun dan foto percobaan, lalu catat hasil serta pesan error tanpa membagikan password, token, atau kunci:
+
+- [ ] Daftar, login, ubah profil, ganti password, dan login kembali. Gunakan akun terpisah untuk mencoba hapus akun karena tindakan itu menghapus data akun.
+- [ ] Ambil atau pilih foto sawit; coba foto jelas dan foto terlalu gelap/buram, lalu cek pesan dan riwayat. Ambang kualitas masih sementara: foto yang baik bisa ditolak atau foto buruk bisa lolos.
+- [ ] Cek detail scan, hapus scan percobaan, dan pastikan kuota tidak kembali setelah penghapusan.
+- [ ] Dengan akun PRO sandbox, tandai pohon dengan nama dan GPS, cek marker peta, foto ulang, timeline dari scan terawal, serta hapus pohon dan pastikan scan tetap ada.
+- [ ] Cek dashboard, FAQ, panduan, dan ekspor PDF; uji simpan/bagikan pada HP.
+- [ ] Bila ingin menguji pembayaran, ikuti [panduan sandbox](backend/PAYMENT-SETUP.md): gunakan `ENVIRONMENT=sandbox`, kredensial sandbox yang disimpan secara privat, simulator resmi, dan URL webhook HTTPS yang dapat dijangkau Midtrans. Tunnel Expo **bukan** tunnel webhook. Jangan pakai uang atau detail pembayaran asli. Jika checkout tidak pasti, jangan buat transaksi pengganti sebelum diperiksa.
+
+Model AI belum tersedia: scan tidak menghasilkan diagnosis. Cold-start offline, foto/peta offline, dan pembersihan otomatis foto yatim belum selesai; jangan jadikan ketiganya kriteria berhasil. Worker retry penghapusan foto perlu dikonfigurasi terpisah sesuai [panduan deployment](backend/DEPLOYMENT.md). Setelah selesai, hentikan kedua proses dengan `Ctrl+C`; PostgreSQL dapat dihentikan dari `backend/` dengan `docker compose stop postgres` tanpa menghapus volumenya.
 
 ## Pemeriksaan proyek
 
@@ -123,3 +160,5 @@ tests/                 Pengujian frontend
 - Konfigurasi ini untuk pengembangan lokal. Sebelum membuka API ke jaringan publik, siapkan HTTPS, rahasia yang aman, kontrol akses, backup, dan konfigurasi deployment yang sesuai.
 
 Dokumentasi tambahan: [backend](backend/README.md), [scan dan riwayat](backend/SCAN-FEATURE.md), dan [kesiapan deployment](backend/DEPLOYMENT.md).
+
+Keputusan produk dan batas implementasi terkini: [offline, pembayaran sandbox, dan gap deployment](docs/DECISIONS-AND-GAPS.md). Dokumen arsitektur adalah rancangan historis, bukan bukti fitur telah diuji atau siap produksi.

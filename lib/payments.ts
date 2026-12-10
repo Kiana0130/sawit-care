@@ -4,7 +4,22 @@ export type Payment = {
   status: string;
   redirect_url: string | null;
   granted_until: string | null;
+  created_at: string;
+  amount: number | null;
 };
+
+export function paymentAmountLabel(amount: number | null): string {
+  return amount == null ? 'Jumlah tidak tersedia' : `Rp${new Intl.NumberFormat('id-ID').format(amount)}`;
+}
+
+export function paymentDateLabel(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Tanggal tidak tersedia';
+  const shifted = new Date(date.getTime() + 8 * 60 * 60 * 1000);
+  const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const time = `${String(shifted.getUTCHours()).padStart(2, '0')}.${String(shifted.getUTCMinutes()).padStart(2, '0')}`;
+  return `${shifted.getUTCDate()} ${months[shifted.getUTCMonth()]} ${shifted.getUTCFullYear()}, ${time} WITA`;
+}
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -15,6 +30,12 @@ export function createPaymentClient(request: Request) {
     history: () => request<{ items: Payment[] }>('/payments'),
     status: (orderId: string) => request<Payment>(`/payments/${encodeURIComponent(orderId)}`),
   };
+}
+
+export async function openAuthorizedCheckout(value: string, assertAuthorized: () => void, launch: (url: string) => Promise<unknown>): Promise<void> {
+  assertAuthorized();
+  if (!safeCheckoutUrl(value)) throw new Error('invalid checkout URL');
+  await launch(value);
 }
 
 export function safeCheckoutUrl(value: string): boolean {
@@ -33,27 +54,42 @@ type AttemptStorage = {
   remove: (key: string) => Promise<void>;
 };
 
+// Shared across manager instances in this JS runtime, including separate screens.
+const activeAttempts = new Set<string>();
+
+async function withAttemptLock<T>(userId: string, operation: (key: string) => Promise<T>): Promise<T> {
+  if (!/^[a-zA-Z0-9_-]+$/.test(userId)) throw new Error('Invalid user ID');
+  const key = `payment_attempt_${userId}`;
+  if (activeAttempts.has(key)) throw new Error('Payment attempt already in progress');
+  activeAttempts.add(key);
+  try {
+    return await operation(key);
+  } finally {
+    activeAttempts.delete(key);
+  }
+}
+
 export function createAttemptManager(storage: AttemptStorage, randomId: () => string) {
   return {
     async recover<T>(userId: string, recover: (id: string) => Promise<T>): Promise<T | null> {
-      if (!/^[a-zA-Z0-9_-]+$/.test(userId)) throw new Error('Invalid user ID');
-      const key = `payment_attempt_${userId}`;
-      const id = await storage.get(key);
-      if (!id) return null;
-      const result = await recover(id);
-      await storage.remove(key);
-      return result;
+      return withAttemptLock(userId, async key => {
+        const id = await storage.get(key);
+        if (!id) return null;
+        const result = await recover(id);
+        await storage.remove(key);
+        return result;
+      });
     },
     async create<T>(userId: string, requestedId: string | undefined, create: (id: string) => Promise<T>): Promise<T> {
-      if (!/^[a-zA-Z0-9_-]+$/.test(userId)) throw new Error('Invalid user ID');
-      const key = `payment_attempt_${userId}`;
-      const existing = await storage.get(key);
-      if (existing && requestedId && existing !== requestedId) throw new Error('Unresolved payment attempt');
-      const id = existing ?? requestedId ?? randomId();
-      if (!existing) await storage.set(key, id);
-      const result = await create(id);
-      await storage.remove(key);
-      return result;
+      return withAttemptLock(userId, async key => {
+        const existing = await storage.get(key);
+        if (existing && requestedId && existing !== requestedId) throw new Error('Unresolved payment attempt');
+        const id = existing ?? requestedId ?? randomId();
+        if (!existing) await storage.set(key, id);
+        const result = await create(id);
+        await storage.remove(key);
+        return result;
+      });
     },
   };
 }
@@ -81,6 +117,7 @@ export function paymentErrorMessage(code?: string): string {
     PAYMENT_CHECKOUT_UNCERTAIN: 'Pembuatan pembayaran belum pasti. Jangan buat pembayaran baru; muat ulang riwayat dan hubungi operator dengan ID order untuk pemeriksaan manual.',
     PAYMENT_CHECKOUT_UNRESOLVED: 'Masih ada transaksi yang belum selesai. Muat ulang riwayat dan periksa statusnya.',
     PAYMENT_LEGACY_GRANT_REVIEW_REQUIRED: 'Transaksi lama memerlukan pemeriksaan manual oleh operator. Status akses belum dapat diperbarui.',
+    PAYMENT_TERMINAL_REVIEW_REQUIRED: 'Status pembayaran bertentangan dan perlu diperiksa operator. Jangan buat pembayaran baru; hubungi operator dengan ID order.',
     PAYMENT_STATUS_INVALID: 'Status pembayaran belum dapat diverifikasi. Silakan coba lagi.',
     UNAUTHENTICATED: 'Sesi Anda sudah berakhir. Silakan login kembali.',
     RESOURCE_NOT_FOUND: 'Transaksi pembayaran tidak ditemukan.',

@@ -5,9 +5,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-sawitcare}
       POSTGRES_USER: ${POSTGRES_USER:-sawitcare}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-production}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - sawitcare-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -21,11 +19,8 @@ services:
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-sawitcare}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-in-production}
-    ports:
-      - "${MINIO_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
     volumes:
       - sawitcare-minio:/data
 
@@ -37,15 +32,40 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://sawitcare:change-me-in-production@postgres:5432/sawitcare}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      ENVIRONMENT: ${ENVIRONMENT:?Set ENVIRONMENT explicitly}
+      DEPLOYMENT: "true"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
       PORT: 8000
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - sawitcare-uploads:/app/uploads/scans
+
+  # Opt-in: enable only after migration and storage/config verification.
+  photo-cleanup:
+    profiles: [maintenance]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - sawitcare-uploads:/app/uploads/scans
+    command: >-
+      sh -c 'while true; do
+        python -m app.services.photo_cleanup || printf "photo-cleanup run failed\n" >&2;
+        sleep 300;
+      done'
 
 volumes:
   sawitcare-postgres:

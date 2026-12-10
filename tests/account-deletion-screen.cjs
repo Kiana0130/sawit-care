@@ -1,0 +1,10 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const source = fs.readFileSync('app/(tabs)/profile.tsx', 'utf8');
+assert.match(source, /Hapus akun/);
+assert.match(source, /Ketik HAPUS/);
+assert.match(source, /secureTextEntry/);
+assert.match(source, /deleteAccount\(currentPassword, confirmation\)/);
+assert.match(source, /confirmation !== 'HAPUS'/);
+assert.match(source, /showConfirm\('Hapus akun/);
+console.log('account deletion profile controls present');

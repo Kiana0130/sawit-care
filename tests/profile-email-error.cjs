@@ -1,0 +1,12 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const source = ts.transpileModule(fs.readFileSync('lib/api.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const mod = { exports: {} };
+vm.runInThisContext('(function(require,module,exports){' + source + '\n})')(() => ({}), mod, mod.exports);
+const { ApiError, getApiErrorMessage } = mod.exports;
+const message = getApiErrorMessage(new ApiError(403, 'EMAIL_CHANGE_REQUIRES_VERIFICATION', 'EMAIL_CHANGE_REQUIRES_VERIFICATION'), 'fallback');
+assert.match(message, /perubahan email.*belum tersedia/i);
+assert.doesNotMatch(message, /verifikasi|EMAIL_CHANGE/);
+console.log('email change API error is user-friendly');

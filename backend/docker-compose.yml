@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: sawitcare
       POSTGRES_PASSWORD: sawitcare
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - sawitcare-postgres:/var/lib/postgresql/data
 
@@ -17,8 +17,8 @@ services:
       MINIO_ROOT_USER: sawitcare
       MINIO_ROOT_PASSWORD: sawitcare-minio-password
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - sawitcare-minio:/data
 
@@ -31,7 +31,7 @@ services:
     environment:
       SCAN_STORAGE_DIR: /app/uploads/scans
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       - postgres
     volumes:

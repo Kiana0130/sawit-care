@@ -37,6 +37,13 @@ test('failed durable write blocks payment and another pending attempt cannot ove
   assert.equal(called, false);
 });
 
+test('terminal payment conflict instructs manual review without creating another payment', async () => {
+  const { paymentErrorMessage } = await import('../lib/payments.ts');
+  const message = paymentErrorMessage('PAYMENT_TERMINAL_REVIEW_REQUIRED');
+  assert.match(message, /jangan.*pembayaran baru/i);
+  assert.match(message, /operator/i);
+});
+
 test('payment statuses and errors are localized with safe unknown fallback', async () => {
   const { paymentStatusLabel, paymentErrorMessage } = await import('../lib/payments.ts');
   assert.equal(paymentStatusLabel('pending'), 'Menunggu pembayaran');
@@ -94,4 +101,11 @@ test('failed recovery preserves the attempt for retry', async () => {
 
   assert.match(paymentErrorMessage('PAYMENT_CHECKOUT_UNRESOLVED'), /riwayat/i);
 
+});
+
+test("history presents WITA creation dates and actual or unknown amounts", async () => {
+  const { paymentDateLabel, paymentAmountLabel } = await import("../lib/payments.ts");
+  assert.equal(paymentDateLabel("2026-01-01T16:30:00+00:00"), "2 Januari 2026, 00.30 WITA");
+  assert.equal(paymentAmountLabel(25000), "Rp25.000");
+  assert.equal(paymentAmountLabel(null), "Jumlah tidak tersedia");
 });

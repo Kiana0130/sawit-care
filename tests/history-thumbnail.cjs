@@ -1,0 +1,27 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+let effects = [], states = [], index = 0, requests = [], releases = [];
+const react = { useState(initial) { const i = index++; if (!(i in states)) states[i] = initial; return [states[i], v => { states[i] = v; }]; }, useEffect(fn) { effects.push(fn); } };
+const jsx = { jsx: (type, props) => ({type, props}), jsxs: (type, props) => ({type, props}) };
+const mocks = { react, 'react/jsx-runtime': jsx, 'react-native': { Image: 'Image', View: 'View', StyleSheet: { create: x => x } }, 'expo-symbols': { SymbolView: 'Symbol' }, '@/lib/scan-api': { getScanPhoto: id => new Promise(resolve => requests.push({id, resolve})), releaseScanPhoto: photo => releases.push(photo.uri) } };
+const path = 'components/history-thumbnail.tsx';
+assert.ok(fs.existsSync(path), 'history thumbnail component exists');
+const code = ts.transpileModule(fs.readFileSync(path,'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+const mod = {exports:{}};
+vm.runInThisContext('(function(require,module,exports){'+code+'\n})')(name => mocks[name],mod,mod.exports);
+const render = props => { index = 0; effects = []; return mod.exports.HistoryThumbnail(props); };
+const tick = () => new Promise(resolve => setImmediate(resolve));
+(async () => {
+  render({id:'a', offline:true}); let cleanup = effects.map(fn => fn());
+  assert.equal(requests.length,0,'offline never fetches photo'); cleanup.forEach(fn => fn?.());
+  render({id:'a', offline:false}); cleanup = effects.map(fn => fn());
+  assert.equal(requests[0].id,'a');
+  cleanup.forEach(fn => fn?.()); requests.shift().resolve({uri:'file://late'}); await tick();
+  assert.deepEqual(releases,['file://late'],'late photo released');
+  render({id:'b',offline:false}); cleanup = effects.map(fn => fn()); requests.shift().resolve({uri:'file://visible'}); await tick();
+  const node = render({id:'b',offline:false}); assert.equal(node.type,'Image');
+  cleanup.forEach(fn => fn?.()); assert.deepEqual(releases,['file://late','file://visible']);
+  console.log('history thumbnail offline and cleanup passed');
+})().catch(e => { console.error(e); process.exitCode=1; });

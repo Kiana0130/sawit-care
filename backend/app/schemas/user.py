@@ -5,7 +5,7 @@ class UpdateProfileRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str | None = Field(default=None, min_length=2, max_length=100)
-    email: EmailStr | None = None
+    email: EmailStr | None = Field(default=None, max_length=150)
 
     @field_validator("email")
     @classmethod
@@ -22,3 +22,4 @@ class ChangePasswordRequest(BaseModel):
 
 class DeleteAccountRequest(BaseModel):
     confirmation: str = Field(min_length=1, max_length=20)
+    password: str = Field(min_length=1, max_length=128)

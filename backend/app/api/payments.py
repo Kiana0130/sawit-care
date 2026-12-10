@@ -17,6 +17,7 @@ from app.models import User
 from app.models.entities import Payment, PaymentGrant
 
 router = APIRouter(prefix="/payments", tags=["payments"])
+PRO_AMOUNT = 25000
 
 class CreatePayment(BaseModel):
     client_id: UUID
@@ -28,7 +29,7 @@ class Notification(BaseModel):
     signature_key: str
 
 def configured():
-    if not settings.midtrans_server_key or not settings.midtrans_signature_key:
+    if settings.payment_config_issues():
         raise HTTPException(503, "PAYMENT_SERVICE_UNAVAILABLE")
 
 async def midtrans_request(method, url, body=None):
@@ -47,8 +48,10 @@ async def midtrans_request(method, url, body=None):
         raise HTTPException(503, "PAYMENT_SERVICE_UNAVAILABLE") from None
 
 def serialize(p):
+    created_at = p.created_at if p.created_at.tzinfo else p.created_at.replace(tzinfo=timezone.utc)
     return {"order_id": p.order_id, "client_id": str(p.client_id), "status": p.status,
-            "redirect_url": p.redirect_url, "granted_until": p.granted_until.isoformat() if p.granted_until else None}
+            "redirect_url": p.redirect_url, "granted_until": p.granted_until.isoformat() if p.granted_until else None,
+            "amount": p.amount, "created_at": created_at.isoformat()}
 
 @router.post("")
 async def create_payment(payload: CreatePayment, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
@@ -56,14 +59,21 @@ async def create_payment(payload: CreatePayment, user: User = Depends(get_curren
     # Serialize idempotency by user, including concurrent first requests.
     await db.execute(update(User).where(User.id == user.id).values(id=User.id, updated_at=User.updated_at))
     payment = await db.scalar(select(Payment).where(Payment.user_id == user.id, Payment.client_id == payload.client_id))
+    if payment is not None and payment.status == "review_required":
+        raise HTTPException(409, "PAYMENT_TERMINAL_REVIEW_REQUIRED")
+    review = await db.scalar(select(Payment.id).where(
+        Payment.user_id == user.id, Payment.status == "review_required"
+    ).limit(1))
+    if review is not None:
+        raise HTTPException(409, "PAYMENT_CHECKOUT_UNRESOLVED")
     if payment is None:
         unresolved = await db.scalar(select(Payment.id).where(
             Payment.user_id == user.id,
-            Payment.status.in_(["created", "checkout_uncertain", "pending"]),
+            Payment.status.in_(["created", "checkout_uncertain", "pending", "review_required"]),
         ).limit(1))
         if unresolved is not None:
             raise HTTPException(409, "PAYMENT_CHECKOUT_UNRESOLVED")
-        payment = Payment(user_id=user.id, client_id=payload.client_id, order_id=str(uuid4()), status="created")
+        payment = Payment(user_id=user.id, client_id=payload.client_id, order_id=str(uuid4()), status="created", amount=PRO_AMOUNT)
         db.add(payment)
         await db.commit()
         # Persist the order before contacting Midtrans so timeouts cannot create
@@ -72,12 +82,16 @@ async def create_payment(payload: CreatePayment, user: User = Depends(get_curren
         payment = await db.scalar(select(Payment).where(Payment.user_id == user.id, Payment.client_id == payload.client_id).execution_options(populate_existing=True))
         if payment is None:
             raise HTTPException(404, "RESOURCE_NOT_FOUND")
+    if payment.status == "review_required":
+        raise HTTPException(409, "PAYMENT_TERMINAL_REVIEW_REQUIRED")
     if not payment.redirect_url:
         if payment.status != "created":
             raise HTTPException(503, "PAYMENT_CHECKOUT_UNCERTAIN")
         # Persist intent before the provider call. A crash or timeout is ambiguous;
         # never issue another Snap request for this order automatically.
         payment.status = "checkout_uncertain"
+        if payment.amount is None:
+            payment.amount = PRO_AMOUNT
         await db.commit()
         await db.execute(update(User).where(User.id == user.id).values(id=User.id, updated_at=User.updated_at))
         payment = await db.scalar(select(Payment).where(Payment.user_id == user.id, Payment.client_id == payload.client_id).execution_options(populate_existing=True))
@@ -87,8 +101,8 @@ async def create_payment(payload: CreatePayment, user: User = Depends(get_curren
             await db.commit()
             return serialize(payment)
         result = await midtrans_request("POST", "https://app.sandbox.midtrans.com/snap/v1/transactions", {
-            "transaction_details": {"order_id": payment.order_id, "gross_amount": 25000},
-            "item_details": [{"id": "pro-30d", "price": 25000, "quantity": 1, "name": "Pro 30 days"}],
+            "transaction_details": {"order_id": payment.order_id, "gross_amount": payment.amount},
+            "item_details": [{"id": "pro-30d", "price": payment.amount, "quantity": 1, "name": "Pro 30 days"}],
         })
         url = result.get("redirect_url")
         if not isinstance(url, str) or not url.startswith("https://app.sandbox.midtrans.com/"):
@@ -98,7 +112,7 @@ async def create_payment(payload: CreatePayment, user: User = Depends(get_curren
     await db.commit()
     return serialize(payment)
 
-async def reconcile(order_id, db, owner=None, allow_unstarted=False):
+async def reconcile(order_id, db, owner=None, allow_unstarted=False, review_reversals=False):
     configured()
     payment = await db.scalar(select(Payment).where(Payment.order_id == order_id))
     if payment is None or (owner is not None and payment.user_id != owner):
@@ -116,7 +130,7 @@ async def reconcile(order_id, db, owner=None, allow_unstarted=False):
             return payment
         raise HTTPException(503, "PAYMENT_SERVICE_UNAVAILABLE")
     try:
-        if result.get("order_id") != order_id or Decimal(str(result.get("gross_amount"))) != Decimal("25000"):
+        if result.get("order_id") != order_id or Decimal(str(result.get("gross_amount"))) != Decimal(payment.amount if payment.amount is not None else PRO_AMOUNT):
             raise ValueError()
         state = result["transaction_status"]
         if not isinstance(state, str) or state not in {"pending", "settlement", "capture", "deny", "cancel", "expire", "failure", "refund", "partial_refund", "chargeback", "partial_chargeback"}:
@@ -128,6 +142,24 @@ async def reconcile(order_id, db, owner=None, allow_unstarted=False):
             raise ValueError()
     except (InvalidOperation, ValueError, KeyError):
         raise HTTPException(503, "PAYMENT_STATUS_INVALID") from None
+    # No provider request can precede the committed checkout intent. Any
+    # provider observation for a created order contradicts our local history;
+    # preserve the blocking state rather than granting or permitting a retry.
+    if payment.status == "created":
+        payment.status = "review_required"
+        await db.commit()
+        raise HTTPException(409, "PAYMENT_TERMINAL_REVIEW_REQUIRED")
+    if payment.status == "review_required":
+        raise HTTPException(409, "PAYMENT_TERMINAL_REVIEW_REQUIRED")
+    # A success conflicting with a terminal status may be stale, or the stored
+    # terminal observation may be wrong. Never silently acknowledge either case.
+    if payment.status in {"expire", "failure", "deny", "cancel", "refund", "partial_refund", "chargeback", "partial_chargeback"}:
+        if state in {"capture", "settlement"}:
+            payment.status = "review_required"
+            await db.commit()
+            raise HTTPException(409, "PAYMENT_TERMINAL_REVIEW_REQUIRED")
+        await db.commit()
+        return payment
     user = await db.scalar(select(User).where(User.id == payment.user_id).execution_options(populate_existing=True))
     now = datetime.now(timezone.utc)
     def aware(value):
@@ -136,6 +168,8 @@ async def reconcile(order_id, db, owner=None, allow_unstarted=False):
     grants = list((await db.scalars(select(PaymentGrant).where(PaymentGrant.user_id == user.id).order_by(PaymentGrant.starts_at, PaymentGrant.payment_id))).all())
     grant = next((g for g in grants if g.payment_id == payment.id), None)
     revoked_states = {"refund", "partial_refund", "chargeback", "partial_chargeback", "cancel", "deny"}
+    if review_reversals and state in revoked_states and payment.granted_until:
+        raise HTTPException(409, "PAYMENT_REVERSAL_REVIEW_REQUIRED")
     if state in revoked_states and payment.granted_until and grant is None:
         # Pre-ledger grants have unknown provenance: do not erase legacy access.
         raise HTTPException(503, "PAYMENT_LEGACY_GRANT_REVIEW_REQUIRED")

@@ -234,7 +234,8 @@ async def test_partial_refund_does_not_regrant_consumed_time_or_accept_stale_set
         assert sum(g.revoked_at is not None for g in (await db.scalars(select(PaymentGrant))).all()) == 1
     states["first"] = "settlement"
     response = await client.get("/v1/payments/first")
-    assert response.json()["status"] == "partial_refund"
+    assert response.status_code == 409
+    assert response.json()["detail"] == "PAYMENT_TERMINAL_REVIEW_REQUIRED"
     async with sessions() as db:
         assert (await db.scalar(select(User))).pro_expires_at.replace(tzinfo=timezone.utc) == expiry
 
@@ -528,7 +529,9 @@ async def test_settlement_reversed_to_deny_revokes_grant_and_stale_success_canno
         assert grant.revoked_at is not None
         assert (await db.scalar(select(User))).pro_expires_at == grant.revoked_at
     state = "settlement"
-    assert (await client.get("/v1/payments/reversal-deny")).json()["status"] == "deny"
+    conflict = await client.get("/v1/payments/reversal-deny")
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"] == "PAYMENT_TERMINAL_REVIEW_REQUIRED"
 
 
 @pytest.mark.asyncio
@@ -582,3 +585,22 @@ async def test_checkout_intent_recovered_before_sender_relocks_never_posts(payme
     response = await asyncio.wait_for(pending, 5)
     assert response.json()["status"] == "settlement"
     assert calls == ["GET"]
+
+
+@pytest.mark.asyncio
+async def test_history_records_checkout_amount_and_creation_timestamp(payment_client, monkeypatch):
+    from app.api import payments
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "midtrans_server_key", "test")
+    monkeypatch.setattr(settings, "midtrans_signature_key", "test")
+    async def provider(method, url, body=None):
+        assert body["transaction_details"]["gross_amount"] == 25000
+        return {"redirect_url": "https://app.sandbox.midtrans.com/snap/test"}
+    monkeypatch.setattr(payments, "midtrans_request", provider)
+    client, _ = payment_client
+    created = (await client.post("/v1/payments", json={"client_id": str(uuid.uuid4())})).json()
+    assert created["amount"] == 25000
+    assert created["created_at"]
+    history = (await client.get("/v1/payments")).json()["items"]
+    assert history[0]["amount"] == created["amount"]
+    assert history[0]["created_at"] == created["created_at"]

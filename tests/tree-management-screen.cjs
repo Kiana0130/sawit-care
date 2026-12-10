@@ -1,0 +1,11 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const source = fs.readFileSync('app/(tabs)/map.tsx', 'utf8');
+assert.match(source, /user\?\.plan\s*!==\s*'pro'/, 'PRO gate');
+assert.match(source, /manager\.list\(/, 'loads tree pages');
+assert.match(source, /manager\.update\(/, 'saves edits');
+assert.match(source, /requestForegroundPermissionsAsync/, 'asks for location permission');
+assert.match(source, /showConfirm\(/, 'confirms deletion');
+assert.match(source, /manager\.remove\(/, 'deletes the tree');
+assert.match(source, /scan.*tetap/i, 'explains scan retention');
+console.log('tree management screen wiring passed');

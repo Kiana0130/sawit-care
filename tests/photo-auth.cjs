@@ -2,11 +2,17 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
+const identityCalls = [];
+const offlineIdentity = {
+  restore: async (token) => { identityCalls.push(['restore', token]); return null; },
+  clear: async () => { identityCalls.push(['clear']); },
+  save: async (user, token) => { identityCalls.push(['save', user, token]); },
+};
 const load = (path, mocks) => {
   const code = ts.transpile(fs.readFileSync(path, 'utf8'), { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 });
   const module = { exports: {} };
   vm.runInThisContext('(function(require,module,exports,process,fetch,Headers,FormData,AbortController,setTimeout,clearTimeout,URL){' + code + '\n})')(
-    (name) => { if (name in mocks) return mocks[name]; if (name === '@/lib/scan-image') return {}; throw Error(name); }, module, module.exports, process, global.fetch, Headers, FormData, AbortController, setTimeout, clearTimeout, URL);
+    (name) => { if (name in mocks) return mocks[name]; if (name === '@/lib/offline-identity') return { offlineIdentity }; if (name === '@/lib/network-authorization') return { assertServerAuthorized() {}, setServerAuthorized() {} }; if (name === '@/lib/image-quality-errors') return { serverImageQualityMessage: () => undefined }; if (name === '@/lib/scan-image' || name === '@/lib/image-quality') return {}; throw Error(name); }, module, module.exports, process, global.fetch, Headers, FormData, AbortController, setTimeout, clearTimeout, URL);
   return module.exports;
 };
 (async () => {
@@ -27,6 +33,8 @@ const load = (path, mocks) => {
   assert.deepEqual(written,[1,2,3]);
   assert.equal(calls.length,3);
   assert.equal(calls[2].options.headers.get('Authorization'),'Bearer new');
+  assert.deepEqual(identityCalls, [['restore', 'refresh'], ['clear']]);
+  assert.equal(refresh, 'new-refresh');
   let attempts = 0, cleared = false;
   global.fetch = async (url) => {
     attempts++;

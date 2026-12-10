@@ -7,6 +7,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import 'react-native-reanimated';
 
 import { useColorScheme } from '@/components/useColorScheme';
+import { OfflineBanner } from '@/components/offline-banner';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
 export {
@@ -55,14 +56,18 @@ function RootLayoutNav() {
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <AuthGate>
+        <View style={styles.app}>
+        <OfflineBanner />
         <Stack>
           <Stack.Screen name="login" options={{ headerShown: false }} />
           <Stack.Screen name="register" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="result" options={{ title: 'Hasil Deteksi' }} />
+          <Stack.Screen name="help" options={{ title: 'Bantuan' }} />
           <Stack.Screen name="payments" options={{ title: 'Pembayaran Sandbox' }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Informasi' }} />
         </Stack>
+        </View>
       </AuthGate>
     </ThemeProvider>
   );
@@ -88,6 +93,7 @@ function AuthGate({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
+  app: { flex: 1 },
   loadingScreen: { alignItems: 'center', backgroundColor: '#F5F5F5', flex: 1, justifyContent: 'center' },
   loadingText: { color: '#1B5E20', fontSize: 15, fontWeight: '700', marginTop: 12 },
 });

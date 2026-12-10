@@ -3,8 +3,10 @@ import { randomUUID } from 'expo-crypto';
 import { File as ExpoFile, Paths, UploadType } from 'expo-file-system';
 
 import { prepareScanImage } from '@/lib/scan-image';
-import { getAccessToken } from '@/lib/auth-storage';
-import { ApiError, getApiErrorMessage, request, requestResponse, type User } from '@/lib/api';
+import { validateScanImage } from '@/lib/image-quality';
+import { serverImageQualityMessage } from '@/lib/image-quality-errors';
+import { ApiError, assertSessionGeneration, getSessionAccessToken, getSessionGeneration, getApiErrorMessage, request, requestResponse, type User } from '@/lib/api';
+import { assertServerAuthorized, setServerAuthorized } from '@/lib/network-authorization';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') ?? 'http://localhost:8000/v1';
 
@@ -15,11 +17,11 @@ export class ScanApiError extends Error {
   }
 }
 
-async function requestScan<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestScan<T>(path: string, init?: RequestInit, generation?: number): Promise<T> {
   try {
-    return await request<T>(path, init);
+    return await request<T>(path, init, generation);
   } catch (error) {
-    if (error instanceof ApiError) throw new ScanApiError(error.status, error.code, error.message);
+    if (error instanceof ApiError) throw new ScanApiError(error.status, error.code, getApiErrorMessage(error, error.message));
     throw error;
   }
 }
@@ -34,6 +36,7 @@ export type ScanItem = {
   confidence: null;
   image_url: null;
   scanned_at: string;
+  tree_id: string | null;
 };
 
 export type ScanPhotoSource = { uri: string; headers?: Record<string, string> };
@@ -44,6 +47,7 @@ type ScanList = {
   page_size: number;
   total: number;
   has_more: boolean;
+  next_cursor?: string | null;
 };
 
 export type ScanQuota = {
@@ -63,18 +67,38 @@ type DashboardSummary = {
   last_updated_at: string | null;
 };
 
-export async function submitScan(uri: string) {
-  const clientId = randomUUID();
+export async function submitScan(uri: string, clientId = randomUUID(), beforeUpload?: () => Promise<void>, generation = getSessionGeneration()) {
+  assertSessionGeneration(generation);
+  assertServerAuthorized();
   let prepared: Awaited<ReturnType<typeof prepareScanImage>> | undefined;
   try {
-    prepared = await prepareScanImage(uri);
+    try {
+      prepared = await prepareScanImage(uri);
+    } catch {
+      throw new ScanApiError(0, 'IMAGE_QUALITY', 'File gambar tidak valid atau tidak dapat diproses. Pilih atau ambil foto lagi.');
+    }
     const processed = prepared;
+    const quality = await validateScanImage(processed.uri);
+    if (quality.reason !== 'ok') {
+      const messages = {
+        dark: 'Foto mungkin terlalu gelap. Tambahkan pencahayaan dan ambil foto lagi.',
+        bright: 'Foto mungkin terlalu terang. Kurangi pencahayaan dan ambil foto lagi.',
+        blur: 'Foto mungkin buram atau kurang detail. Fokuskan kamera dan ambil foto lagi.',
+        invalid: 'File gambar tidak valid atau tidak dapat diperiksa. Pilih atau ambil foto lagi.',
+      };
+      throw new ScanApiError(0, 'IMAGE_QUALITY', messages[quality.reason]);
+    }
+    await beforeUpload?.();
+    assertSessionGeneration(generation);
     if (Platform.OS !== 'web') {
       const uploadNativeFile = async (token: string) => {
+        assertSessionGeneration(generation);
+        assertServerAuthorized();
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 60_000);
         try {
-          const result = await new ExpoFile(processed.uri).upload(`${API_URL}/scans`, {
+          const file = new ExpoFile(processed.uri);
+          const result = await file.upload(`${API_URL}/scans`, {
             httpMethod: 'POST',
             uploadType: UploadType.MULTIPART,
             fieldName: 'image',
@@ -82,30 +106,47 @@ export async function submitScan(uri: string) {
             headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
             parameters: { client_id: clientId },
             signal: controller.signal,
+          }).catch((error: unknown) => {
+            if (generation === getSessionGeneration()) setServerAuthorized(false);
+            if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+              throw new ApiError(0, 'REQUEST_TIMEOUT', 'Server terlalu lama merespons. Periksa koneksi jaringan.');
+            }
+            throw new ApiError(0, 'NETWORK_ERROR', 'Tidak dapat terhubung ke layanan. Periksa koneksi internet dan coba lagi.');
           });
+          assertSessionGeneration(generation);
           if (result.status >= 200 && result.status < 300) return JSON.parse(result.body) as ScanItem;
           let code = 'REQUEST_FAILED';
+          let message: string | undefined;
           try {
             const payload = JSON.parse(result.body) as { detail?: string; error?: { code?: string } };
             code = payload.error?.code ?? payload.detail ?? code;
+            message = serverImageQualityMessage(payload);
           } catch { /* use HTTP status fallback */ }
-          throw new ApiError(result.status, code, code);
+          throw new ApiError(result.status, code, message ?? code);
         } finally {
           clearTimeout(timeout);
         }
       };
 
-      const token = await getAccessToken();
+      const token = await getSessionAccessToken(generation);
       if (!token) throw new ApiError(401, 'UNAUTHENTICATED', 'Sesi login tidak ditemukan. Silakan login kembali.');
       try {
         return await uploadNativeFile(token);
       } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 401) throw error;
-        // Let the shared client refresh an expired access token, then retry the same idempotent upload.
-        await request<User>('/users/me');
-        const refreshedToken = await getAccessToken();
-        if (!refreshedToken) throw error;
-        return await uploadNativeFile(refreshedToken);
+        if (!(error instanceof ApiError) || error.status !== 401 || error.code === 'SESSION_CHANGED') throw error;
+        // Refresh only within the session that initiated this upload.
+        await request<User>('/users/me', {}, generation);
+        const refreshedToken = await getSessionAccessToken(generation);
+        if (!refreshedToken) {
+          if (generation === getSessionGeneration()) setServerAuthorized(false);
+          throw error;
+        }
+        try {
+          return await uploadNativeFile(refreshedToken);
+        } catch (retryError) {
+          if (retryError instanceof ApiError && retryError.status === 401 && retryError.code !== 'SESSION_CHANGED' && generation === getSessionGeneration()) setServerAuthorized(false);
+          throw retryError;
+        }
       }
     }
 
@@ -113,19 +154,25 @@ export async function submitScan(uri: string) {
     form.append('client_id', clientId);
     const response = await fetch(processed.uri);
     form.append('image', await response.blob(), 'leaf-image.jpg');
-    return await requestScan<ScanItem>('/scans', { method: 'POST', body: form });
+    return await requestScan<ScanItem>('/scans', { method: 'POST', body: form }, generation);
   } catch (error) {
     if (error instanceof ApiError) throw new ScanApiError(error.status, error.code, getApiErrorMessage(error, error.message));
     if (error instanceof ScanApiError) throw error;
-    throw new ScanApiError(0, 'UPLOAD_ERROR', error instanceof Error ? `Upload gagal: ${error.message}` : 'Upload foto gagal. Periksa izin file dan koneksi API.');
+    throw new ScanApiError(0, 'UPLOAD_ERROR', error instanceof Error ? `Upload gagal: ${error.message}` : 'Upload foto gagal. Periksa izin file dan koneksi internet, lalu coba lagi.');
   } finally {
     prepared?.release();
   }
 }
 
-export function getScanHistory(page = 1, statusFilter: 'all' | 'healthy' | 'sick' | 'pending' = 'all') {
-  const query = new URLSearchParams({ page: String(page), page_size: '20', status: statusFilter, sort: 'latest' });
+export function getScanHistory(page = 1, statusFilter: 'all' | 'healthy' | 'sick' | 'pending' = 'all', sort: 'latest' | 'oldest' = 'latest', start = '', end = '', cursor?: string) {
+  const query = new URLSearchParams({ page: String(page), page_size: '20', status: statusFilter, sort });
+  if (cursor) query.set('cursor', cursor);
+  if (start && end) { query.set('start_date', start); query.set('end_date', end); }
   return requestScan<ScanList>(`/scans?${query}`);
+}
+
+export function getScanByClientId(id: string, generation = getSessionGeneration()) {
+  return requestScan<ScanItem>(`/scans/by-client/${encodeURIComponent(id)}`, undefined, generation);
 }
 
 export function getScanDetail(id: string) {
@@ -136,8 +183,8 @@ export function deleteScan(id: string) {
   return requestScan<void>(`/scans/${id}`, { method: 'DELETE' });
 }
 
-export function getScanQuota() {
-  return requestScan<ScanQuota>('/scans/quota');
+export function getScanQuota(generation = getSessionGeneration()) {
+  return requestScan<ScanQuota>('/scans/quota', undefined, generation);
 }
 
 export function getDashboardSummary() {
@@ -150,7 +197,7 @@ export async function getScanPhoto(id: string): Promise<ScanPhotoSource> {
     if (Platform.OS === 'web') return { uri: URL.createObjectURL(await response.blob()) };
     const file = new ExpoFile(Paths.cache, `scan-photo-${randomUUID()}`);
     try {
-      file.write(new Uint8Array(await response.arrayBuffer()));
+      await file.write(new Uint8Array(await response.arrayBuffer()));
       return { uri: file.uri };
     } catch (error) {
       if (file.exists) file.delete();

@@ -5,8 +5,8 @@ export default function ResultScreen() {
   return (
     <View style={styles.screen}>
       <Text style={styles.title}>Menunggu model AI</Text>
-      <Text style={styles.body}>Dataset/model AI belum tersedia. Belum ada diagnosis, nama penyakit, atau tingkat keyakinan.</Text>
-      <Pressable style={styles.button} onPress={() => router.replace('/(tabs)/scan')}>
+      <Text style={styles.body}>Model AI belum tersedia. Belum ada diagnosis, nama penyakit, atau tingkat keyakinan.</Text>
+      <Pressable accessibilityRole="button" style={styles.button} onPress={() => router.replace('/(tabs)/scan')}>
         <Text style={styles.buttonText}>Kembali ke Scan</Text>
       </Pressable>
     </View>

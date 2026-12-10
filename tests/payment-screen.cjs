@@ -25,3 +25,6 @@ assert.match(screen, /attempts\.recover\(user\.id, api\.recover\)/);
 assert.match(screen, /Pulihkan transaksi/);
 
 assert.match(screen, /PAYMENT_CHECKOUT_UNRESOLVED/);
+
+assert.match(screen, /paymentDateLabel\(item.created_at\)/);
+assert.match(screen, /paymentAmountLabel\(item.amount\)/);

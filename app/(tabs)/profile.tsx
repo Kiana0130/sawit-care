@@ -4,36 +4,45 @@ import { SymbolView } from 'expo-symbols';
 import { router } from 'expo-router';
 
 import { getApiErrorMessage } from '@/lib/api';
-import { showConfirm } from '@/lib/feedback';
-import { validatePasswordChange, validateProfile } from '@/lib/profile-validation';
+import { showConfirm, showMessage } from '@/lib/feedback';
+import { validatePasswordChange, validateProfileFields } from '@/lib/profile-validation';
 import { useAuth } from '@/providers/auth-provider';
 
-type Form = 'profile' | 'password' | null;
+type Form = 'profile' | 'password' | 'delete' | null;
 
 export default function ProfileScreen() {
-  const { changePassword, logout, updateProfile, user } = useAuth();
+  const { changePassword, deleteAccount, logout, updateProfile, user } = useAuth();
   const [form, setForm] = useState<Form>(null);
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+
   const [visible, setVisible] = useState({ current: false, next: false, confirmation: false });
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; email?: string }>({});
   const [success, setSuccess] = useState('');
+  const expiry = user?.plan === 'pro' && user.subscription_end_date ? new Date(user.subscription_end_date) : null;
+  const expiryLabel = expiry && !Number.isNaN(expiry.getTime())
+    ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Makassar' }).format(expiry) + ' WITA'
+    : null;
 
   const open = (next: Form) => {
-    setName(user?.name ?? ''); setEmail(user?.email ?? '');
+    setName(user?.name ?? '');
     setVisible({ current: false, next: false, confirmation: false });
     setCurrentPassword(''); setNewPassword(''); setConfirmation('');
-    setError(''); setSuccess(''); setForm(next);
+    setError(''); setFieldErrors({}); setSuccess(''); setForm(next);
   };
   const save = async () => {
     if (!user || !form || busy) return;
     setError('');
-    const profile = form !== 'password' ? validateProfile(name, email) : null;
-    const validationError = form === 'password' ? validatePasswordChange(currentPassword, newPassword, confirmation) : profile?.error;
+    const profile = form === 'profile' ? validateProfileFields(name, user.email) : null;
+    if (profile) {
+      setFieldErrors(profile.errors);
+      if (!profile.value) return;
+    }
+    const validationError = form === 'password' ? validatePasswordChange(currentPassword, newPassword, confirmation) : null;
     if (validationError) { setError(validationError); return; }
     setBusy(true);
     try {
@@ -41,7 +50,7 @@ export default function ProfileScreen() {
         await changePassword(currentPassword, newPassword);
         return;
       }
-      if (profile?.value) await updateProfile(profile.value.name, profile.value.email);
+      if (profile?.value) await updateProfile(profile.value.name, user.email);
       open(null);
       setSuccess('Profil berhasil diperbarui.');
     } catch (err) {
@@ -50,8 +59,19 @@ export default function ProfileScreen() {
   };
   const confirmLogout = () => showConfirm('Keluar dari akun?', 'Anda perlu masuk kembali untuk menggunakan akun ini.', 'Ya, Keluar', () => {
     setBusy(true);
-    void logout().catch(() => undefined).finally(() => setBusy(false));
+    void logout().catch(() => showMessage('Keluar belum tuntas', 'Pembersihan penyimpanan atau pencabutan sesi gagal. Data dapat muncul kembali setelah aplikasi mulai ulang, dan sesi mungkin masih aktif di server. Sambungkan kembali dan hubungi dukungan.')).finally(() => setBusy(false));
   });
+  const confirmDelete = () => {
+    if (!user || busy) return;
+    if (!currentPassword || confirmation !== 'HAPUS') {
+      setError('Masukkan password dan ketik HAPUS untuk melanjutkan.');
+      return;
+    }
+    showConfirm('Hapus akun secara permanen?', 'Akun, riwayat scan, foto, pohon, dan riwayat pembayaran akan dihapus. Tindakan ini tidak dapat dibatalkan.', 'Hapus akun', () => {
+      setBusy(true); setError('');
+      void deleteAccount(currentPassword, confirmation).catch(err => setError(getApiErrorMessage(err, 'Akun belum berhasil dihapus. Coba lagi.'))).finally(() => setBusy(false));
+    });
+  };
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -60,22 +80,34 @@ export default function ProfileScreen() {
         <Text style={styles.subheading}>Kelola informasi dan keamanan akun Anda</Text>
         <View style={styles.hero}>
           <View style={styles.avatar}><SymbolView name={{ ios: 'person.fill', android: 'person', web: 'person' }} tintColor="#1B5E20" size={32} /></View>
-          <View style={styles.heroText}><Text style={styles.name}>{user?.name ?? 'Profil Petani'}</Text><Text style={styles.email}>{user?.email ?? 'Memuat informasi akun...'}</Text>{user?.plan ? <Text style={styles.plan}>Paket {user.plan.toUpperCase()}</Text> : null}</View>
+          <View style={styles.heroText}><Text style={styles.name}>{user?.name ?? 'Profil Petani'}</Text><Text style={styles.email}>{user?.email ?? 'Memuat informasi akun...'}</Text>{user?.plan ? <Text style={styles.plan}>Paket {user.plan.toUpperCase()}</Text> : null}{user?.plan === 'pro' ? <Text style={styles.email}>PRO berakhir: {expiryLabel ?? 'Tanggal tidak tersedia'}</Text> : null}</View>
         </View>
         {success ? <Text accessibilityRole="alert" style={styles.success}>{success}</Text> : null}
         <Text style={styles.section}>INFORMASI PRIBADI</Text>
         <View style={styles.card}>
           <ProfileRow title="Nama lengkap" detail={user?.name ?? '—'} action={() => open('profile')} disabled={!user || busy} />
           <View style={styles.divider} />
-          <ProfileRow title="Email" detail={user?.email ?? '—'} action={() => open('profile')} disabled={!user || busy} />
+          <View style={styles.row}><View style={styles.rowIcon}><SymbolView name={{ ios: 'envelope', android: 'mail', web: 'mail' }} tintColor="#24733D" size={20} /></View><View style={styles.rowText}><Text style={styles.rowTitle}>Email</Text><Text style={styles.rowDetail}>{user?.email ?? '—'}</Text><Text style={styles.hint}>Perubahan email belum tersedia saat ini.</Text></View></View>
         </View>
         <Text style={styles.section}>KEAMANAN</Text>
         <View style={styles.card}>
           <ProfileRow title="Password" detail="Ubah password akun Anda" action={() => open('password')} disabled={!user || busy} />
         </View>
+        <Text style={styles.section}>BANTUAN</Text>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/help')} style={styles.primary}><Text style={styles.primaryText}>Bantuan dan pertanyaan umum</Text></Pressable>
         <Text style={styles.section}>LANGGANAN</Text>
         <Pressable accessibilityRole="button" disabled={!user || busy} onPress={() => router.push('/payments')} style={styles.primary}><Text style={styles.primaryText}>Pembayaran sandbox & riwayat</Text></Pressable>
-        {form ? <View style={styles.form}>
+        {form === 'delete' ? <View style={styles.form}>
+          <Text style={styles.formTitle}>Hapus akun permanen</Text>
+          <Text style={styles.hint}>Akun, foto dan riwayat scan, pohon, serta riwayat pembayaran akan dihapus dan tidak dapat dipulihkan.</Text>
+          <Text style={styles.label}>Password saat ini</Text>
+          <TextInput accessibilityLabel="Password saat ini untuk hapus akun" autoCapitalize="none" autoCorrect={false} secureTextEntry maxLength={128} editable={!busy} onChangeText={setCurrentPassword} style={styles.input} value={currentPassword} />
+          <Text style={styles.label}>Ketik HAPUS untuk konfirmasi</Text>
+          <TextInput accessibilityLabel="Ketik HAPUS untuk konfirmasi" autoCapitalize="characters" autoCorrect={false} maxLength={20} editable={!busy} onChangeText={setConfirmation} style={styles.input} value={confirmation} />
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+          <Pressable accessibilityRole="button" disabled={busy} onPress={confirmDelete} style={[styles.logout, busy && styles.disabled]}>{busy ? <ActivityIndicator /> : <Text style={styles.logoutText}>Hapus akun permanen</Text>}</Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => open(null)} style={styles.cancel}><Text style={styles.cancelText}>Batal</Text></Pressable>
+        </View> : form ? <View style={styles.form}>
           <Text style={styles.formTitle}>{form === 'profile' ? 'Edit profil' : 'Ubah password'}</Text>
           {form === 'password' ? <>
             <Text style={styles.label}>Password saat ini</Text>
@@ -96,14 +128,17 @@ export default function ProfileScreen() {
             </View>
           </> : <>
             <Text style={styles.label}>Nama lengkap</Text>
-            <TextInput accessibilityLabel="Nama lengkap" autoCapitalize="words" autoCorrect={false} maxLength={100} editable={!busy} onChangeText={setName} style={styles.input} value={name} />
+            <TextInput accessibilityLabel="Nama lengkap" autoCapitalize="words" autoCorrect={false} maxLength={100} editable={!busy} onChangeText={text => { setName(text); setFieldErrors(previous => ({ ...previous, name: undefined })); }} style={styles.input} value={name} />
+            {fieldErrors.name ? <Text accessibilityRole="alert" style={styles.error}>{fieldErrors.name}</Text> : null}
             <Text style={styles.label}>Email</Text>
-            <TextInput accessibilityLabel="Email" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" maxLength={254} editable={!busy} onChangeText={setEmail} style={styles.input} value={email} />
+            <Text style={styles.rowDetail}>{user?.email}</Text>
+            <Text style={styles.hint}>Perubahan email belum tersedia saat ini.</Text>
           </>}
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void save()} style={[styles.primary, busy && styles.disabled]}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Simpan perubahan</Text>}</Pressable>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => open(null)} style={styles.cancel}><Text style={styles.cancelText}>Batal</Text></Pressable>
         </View> : null}
+        <Pressable accessibilityRole="button" disabled={!user || busy} onPress={() => open('delete')} style={[styles.logout, busy && styles.disabled]}><Text style={styles.logoutText}>Hapus akun</Text></Pressable>
         <Pressable accessibilityRole="button" disabled={busy} onPress={confirmLogout} style={[styles.logout, busy && styles.disabled]}><Text style={styles.logoutText}>Keluar dari akun</Text></Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -130,7 +165,7 @@ const styles = StyleSheet.create({
   row: { minHeight: 76, padding: 16, flexDirection: 'row', alignItems: 'center' }, rowIcon: { width: 38, height: 38, borderRadius: 10, backgroundColor: '#EDF5ED', alignItems: 'center', justifyContent: 'center', marginRight: 12 }, rowText: { flex: 1 }, rowTitle: { fontSize: 15, fontWeight: '700', color: '#263C2B' }, rowDetail: { color: '#728176', marginTop: 5 }, edit: { color: '#24733D', fontWeight: '700', marginLeft: 8 }, divider: { height: 1, backgroundColor: '#EDF2ED', marginHorizontal: 16 },
   form: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E2ECE1', borderRadius: 16, marginTop: 20, padding: 18 }, formTitle: { color: '#173D27', fontSize: 18, fontWeight: '800' },
   label: { color: '#344C39', fontWeight: '700', marginBottom: 6, marginTop: 16 }, input: { backgroundColor: '#FAFCFA', borderColor: '#CDDCCF', borderRadius: 10, borderWidth: 1, minHeight: 50, paddingHorizontal: 14, color: '#212121' }, hint: { color: '#728176', marginTop: 5, fontSize: 12 },
-  passwordRow: { alignItems: 'center', backgroundColor: '#FAFCFA', borderColor: '#CDDCCF', borderRadius: 10, borderWidth: 1, flexDirection: 'row' }, passwordInput: { color: '#212121', flex: 1, minHeight: 50, paddingHorizontal: 14 }, visibility: { alignItems: 'center', justifyContent: 'center', minHeight: 48, paddingHorizontal: 12 },
+  passwordRow: { alignItems: 'center', backgroundColor: '#FAFCFA', borderColor: '#CDDCCF', borderRadius: 10, borderWidth: 1, flexDirection: 'row' }, passwordInput: { color: '#212121', flex: 1, minHeight: 50, paddingHorizontal: 14 }, visibility: { minWidth: 48, alignItems: 'center', justifyContent: 'center', minHeight: 48, paddingHorizontal: 12 },
   error: { color: '#B3261E', marginTop: 12 }, success: { color: '#17652F', marginTop: 16 },
   primary: { alignItems: 'center', backgroundColor: '#206B38', borderRadius: 10, justifyContent: 'center', minHeight: 50, marginTop: 20 }, primaryText: { color: '#FFF', fontWeight: '800' }, cancel: { alignItems: 'center', justifyContent: 'center', minHeight: 48 }, cancelText: { color: '#526357', fontWeight: '700' },
   logout: { alignItems: 'center', borderColor: '#E9C8C6', backgroundColor: '#FFF', borderRadius: 12, borderWidth: 1, justifyContent: 'center', marginTop: 28, minHeight: 52 }, logoutText: { color: '#B3261E', fontWeight: '800' }, disabled: { opacity: 0.55 },

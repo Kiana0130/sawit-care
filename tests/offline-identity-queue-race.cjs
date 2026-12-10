@@ -1,0 +1,33 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const compile = (p, jsx) => ts.transpileModule(fs.readFileSync(p, 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS, jsx: jsx && ts.JsxEmit.ReactJSX}}).outputText;
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return {promise, resolve}; };
+(async () => {
+  let access='old', refresh='old', record='old', clearCount=0;
+  const started=deferred(), release=deferred();
+  const identity={clear:async()=>{if (++clearCount===1) {started.resolve(); await release.promise;} record=null;}, save:async u=>{record=u.id}, restore:async()=>null};
+  const storage={getAccessToken:async()=>access,getRefreshToken:async()=>refresh,saveTokens:async(a,r)=>{access=a;refresh=r},clearTokens:async()=>{access=refresh=null}};
+  storage.markLogout=async()=>{}; storage.clearLogoutMark=async()=>{};
+  const network={assertServerAuthorized(){},setServerAuthorized(){}};
+  const fetch=async url=>url.endsWith('/auth/login') ? new Response(JSON.stringify({user:{id:'new'},tokens:{access_token:'new',refresh_token:'new'}}),{status:200}) : new Response(null,{status:204});
+  const apiModule={exports:{}};
+  vm.runInNewContext(compile('lib/api.ts'),{module:apiModule,exports:apiModule.exports,require:n=>n==='@/lib/auth-storage'?storage:n==='@/lib/offline-identity'?{offlineIdentity:identity}:network,Headers,AbortController,setTimeout,clearTimeout,process,FormData,fetch});
+  const api=apiModule.exports;
+  let i=0; const state=[{id:'old'},false,false];
+  const react={createContext:()=>({Provider:'provider'}),useState:()=>{const n=i++;return [state[n],v=>{state[n]=typeof v==='function'?v(state[n]):v}]},useCallback:f=>f,useEffect:()=>{},useMemo:f=>f()};
+  const mocks={react,'react/jsx-runtime':{jsx:(type,props)=>({type,props})},'expo-router':{router:{replace(){}}},'@/lib/api':api,'@/lib/auth-storage':storage,'@/lib/offline-identity':{offlineIdentity:identity},'@/lib/offline-storage':{readCache:{clearUser:async()=>{}}},'@/lib/network-authorization':network};
+  const provider={exports:{}}; vm.runInThisContext('(function(require,module,exports){'+compile('providers/auth-provider.tsx',true)+'\n})')(n=>mocks[n],provider,provider.exports);
+  const auth=provider.exports.AuthProvider({}).props.value;
+  const cleanup=auth.changePassword('a','b'); await started.promise;
+  const login=api.login('new','pw');
+  // Permit the login to progress until it either waits for the shared queue or finishes.
+  await new Promise(r=>setTimeout(r,30));
+  const binding=login.then(async result=>{await api.bindSessionIdentity(api.getSessionGeneration(),result.user,result.tokens.refresh_token)});
+  await new Promise(r=>setTimeout(r,30));
+  release.resolve(); await Promise.all([cleanup,binding]);
+  assert.equal(record,'new','old provider cleanup must not erase a newer API identity binding');
+  assert.equal(refresh,'new');
+  console.log('PASS provider cleanup and API identity writes are ordered');
+})().catch(e=>{console.error(e);process.exitCode=1});

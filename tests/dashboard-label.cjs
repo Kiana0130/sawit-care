@@ -5,7 +5,7 @@ const ts = require('typescript');
 
 function render(quota) {
   let i = 0;
-  const states = [quota, quota ? { total_scans: 12, pending_scans: 3 } : null, null, !quota];
+  const states = [quota, quota ? { source: 'network', data: { total_scans: 12, pending_scans: 3 } } : null, null, !quota];
   const jsx = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
   const mocks = {
     react: { useCallback: fn => fn, useState: () => [states[i++], () => {}] },
@@ -14,11 +14,15 @@ function render(quota) {
     'expo-router': { useFocusEffect: () => {} },
     'expo-symbols': { SymbolView: 'SymbolView' },
     '@/lib/scan-api': { ScanApiError: class extends Error {} },
+    '@/providers/auth-provider': { useAuth: () => ({ user: { id: 'test' } }) },
+    '@/lib/offline-storage': {},
+    '@/lib/offline-cache': {},
   };
   const source = ts.transpileModule(fs.readFileSync('app/(tabs)/index.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const module = { exports: {} };
   vm.runInThisContext('(function(require,module,exports){' + source + '\n})')(name => mocks[name], module, module.exports);
-  const tree = module.exports.default();
+  const wrapper = module.exports.default();
+  const tree = wrapper.type(wrapper.props);
   function text(node) {
     if (typeof node === 'string' || typeof node === 'number') return String(node);
     if (Array.isArray(node)) return node.map(text).join(' ');

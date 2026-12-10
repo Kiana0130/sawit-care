@@ -1,0 +1,7 @@
+const assert = require('node:assert/strict'); const fs = require('node:fs'); const vm = require('node:vm'); const ts = require('typescript');
+const source = ts.transpileModule(fs.readFileSync('providers/auth-provider.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+let i = 0; const states = [{ id: 'u' }, false, false]; let route;
+const react = { createContext: () => ({ Provider: 'provider' }), useState: () => [states[i++], () => {}], useCallback: f => f, useMemo: f => f(), useEffect: () => {} };
+const mocks = { react, 'react/jsx-runtime': { jsx: (type, props) => ({ type, props }) }, 'expo-router': { router: { replace: path => { route = path; } } }, '@/lib/api': { getSessionGeneration: () => 0, logout: async () => {}, clearSessionIdentity: async () => {} }, '@/lib/auth-storage': {}, '@/lib/offline-storage': { readCache: { clearUser: async () => { throw Error('disk failure'); } } }, '@/lib/network-authorization': { setServerAuthorized() {} } };
+const mod = { exports: {} }; vm.runInThisContext('(function(require,module,exports){'+source+'\n})')(n => mocks[n], mod, mod.exports);
+(async () => { await assert.rejects(mod.exports.AuthProvider({}).props.value.logout(), /disk failure/); assert.equal(route, '/login'); console.log('logout cache cleanup failure reported'); })().catch(e => { console.error(e); process.exitCode = 1; });

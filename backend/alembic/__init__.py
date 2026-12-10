@@ -1,1 +1,0 @@
-"""Sawit Care database migrations."""

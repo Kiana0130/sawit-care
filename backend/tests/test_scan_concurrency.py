@@ -64,7 +64,9 @@ async def test_concurrent_uploads_enforce_quota_and_idempotency(concurrent_clien
     client, sessions, user, tmp_path = concurrent_client
     token = create_access_token(str(user.id))
     output = BytesIO()
-    Image.new("RGB", (8, 8)).save(output, format="JPEG")
+    image_fixture = Image.new("RGB", (32, 32))
+    image_fixture.putdata([(30, 30, 30) if (x + y) % 2 else (220, 220, 220) for y in range(32) for x in range(32)])
+    image_fixture.save(output, format="JPEG", quality=95)
     image = output.getvalue()
     shared_id = str(uuid.uuid4())
     async def upload():

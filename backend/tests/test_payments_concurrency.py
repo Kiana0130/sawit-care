@@ -83,6 +83,12 @@ async def test_provider_status_is_fetched_in_user_lock(payment_pg, monkeypatch):
 @pytest.mark.asyncio
 async def test_concurrent_checkout_only_sends_one_request(payment_pg, monkeypatch):
     client, sessions = payment_pg
+    # The shared fixture seeds a pending order for reconciliation tests; a new
+    # checkout correctly rejects that unrelated unresolved order.
+    async with sessions() as db:
+        existing = await db.scalar(select(Payment).where(Payment.order_id == 'ordering'))
+        await db.delete(existing)
+        await db.commit()
     entered = asyncio.Event()
     release = asyncio.Event()
     calls = 0

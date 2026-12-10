@@ -22,6 +22,10 @@ export default function LoginScreen() {
       showMessage('Data belum lengkap', 'Email dan password wajib diisi.');
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.trim().length > 254) {
+      showMessage('Email tidak valid', 'Masukkan email dengan format yang valid.');
+      return;
+    }
     setSubmitting(true);
     void login(email.trim(), password)
       .then(() => showMessage('Login berhasil', `Selamat datang kembali, ${email.trim()}.`))
@@ -41,16 +45,16 @@ export default function LoginScreen() {
         <Text style={styles.label}>Password</Text>
         <View style={styles.passwordRow}>
           <TextInput autoCapitalize="none" autoComplete="password" onChangeText={setPassword} placeholder="Masukkan password" placeholderTextColor="#9E9E9E" secureTextEntry={!showPassword} style={styles.passwordInput} value={password} />
-          <Pressable accessibilityLabel={showPassword ? 'Sembunyikan password' : 'Tampilkan password'} onPress={() => setShowPassword((visible) => !visible)} style={styles.passwordToggle}>
+          <Pressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Sembunyikan password' : 'Tampilkan password'} onPress={() => setShowPassword((visible) => !visible)} style={styles.passwordToggle}>
             {showPassword ? <SymbolView name={{ ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }} tintColor={PRIMARY} size={19} /> : <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} tintColor={PRIMARY} size={19} />}
           </Pressable>
         </View>
-        <Pressable disabled={submitting} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, submitting && styles.disabled]} onPress={masuk}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Masuk" accessibilityState={{ disabled: submitting }} disabled={submitting} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, submitting && styles.disabled]} onPress={masuk}>
           {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryButtonText}>Masuk</Text>}
         </Pressable>
         <View style={styles.footerRow}>
           <Text style={styles.footerText}>Belum punya akun? </Text>
-          <Link href={{ pathname: '/register' }} asChild><Pressable><Text style={styles.link}>Daftar di sini</Text></Pressable></Link>
+          <Link href={{ pathname: '/register' }} asChild><Pressable accessibilityRole="link" style={styles.footerLink}><Text style={styles.link}>Daftar di sini</Text></Pressable></Link>
         </View>
       </View>
     </KeyboardAvoidingView>
@@ -68,10 +72,11 @@ const styles = StyleSheet.create({
   input: { borderColor: '#D6D6D6', borderRadius: 10, borderWidth: 1, color: '#212121', fontSize: 15, minHeight: 52, paddingHorizontal: 14 },
   passwordRow: { alignItems: 'center', borderColor: '#D6D6D6', borderRadius: 10, borderWidth: 1, flexDirection: 'row' },
   passwordInput: { color: '#212121', flex: 1, fontSize: 15, minHeight: 52, paddingHorizontal: 14 },
-  passwordToggle: { alignItems: 'center', justifyContent: 'center', minHeight: 48, paddingHorizontal: 12 },
+  passwordToggle: { alignItems: 'center', justifyContent: 'center', minWidth: 48, minHeight: 48, paddingHorizontal: 12 },
   primaryButton: { alignItems: 'center', backgroundColor: PRIMARY, borderRadius: 10, justifyContent: 'center', marginTop: 26, minHeight: 52 },
   primaryButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
-  footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
+  footerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
+  footerLink: { minHeight: 48, minWidth: 48, justifyContent: 'center' },
   footerText: { color: '#757575', fontSize: 14 },
   link: { color: PRIMARY, fontSize: 14, fontWeight: '800' },
   pressed: { opacity: 0.72 },

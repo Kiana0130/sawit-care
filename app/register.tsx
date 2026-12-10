@@ -54,24 +54,24 @@ export default function RegisterScreen() {
         <Text style={styles.label}>Password</Text>
         <View style={styles.passwordRow}>
           <TextInput autoCapitalize="none" autoComplete="new-password" onChangeText={setPassword} placeholder="Masukkan password (min. 12 karakter)" placeholderTextColor="#9E9E9E" secureTextEntry={!showPassword} style={styles.passwordInput} value={password} />
-          <Pressable accessibilityLabel={showPassword ? 'Sembunyikan password' : 'Tampilkan password'} onPress={() => setShowPassword((visible) => !visible)} style={styles.passwordToggle}>
+          <Pressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Sembunyikan password' : 'Tampilkan password'} onPress={() => setShowPassword((visible) => !visible)} style={styles.passwordToggle}>
             {showPassword ? <SymbolView name={{ ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }} tintColor={PRIMARY} size={19} /> : <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} tintColor={PRIMARY} size={19} />}
           </Pressable>
         </View>
         <Text style={styles.label}>Konfirmasi Password</Text>
         <View style={styles.passwordRow}>
           <TextInput autoCapitalize="none" autoComplete="new-password" onChangeText={setKonfirmasiPassword} placeholder="Ulangi password" placeholderTextColor="#9E9E9E" secureTextEntry={!showConfirmation} style={styles.passwordInput} value={konfirmasiPassword} />
-          <Pressable accessibilityLabel={showConfirmation ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'} onPress={() => setShowConfirmation((visible) => !visible)} style={styles.passwordToggle}>
+          <Pressable accessibilityRole="button" accessibilityLabel={showConfirmation ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'} onPress={() => setShowConfirmation((visible) => !visible)} style={styles.passwordToggle}>
             {showConfirmation ? <SymbolView name={{ ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }} tintColor={PRIMARY} size={19} /> : <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} tintColor={PRIMARY} size={19} />}
           </Pressable>
         </View>
 
-        <Pressable disabled={submitting} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, submitting && styles.disabled]} onPress={daftar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Daftar" accessibilityState={{ disabled: submitting }} disabled={submitting} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, submitting && styles.disabled]} onPress={daftar}>
           {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryButtonText}>Daftar</Text>}
         </Pressable>
         <View style={styles.footerRow}>
           <Text style={styles.footerText}>Sudah punya akun? </Text>
-          <Link href={{ pathname: '/login' }} asChild><Pressable><Text style={styles.link}>Login di sini</Text></Pressable></Link>
+          <Link href={{ pathname: '/login' }} asChild><Pressable accessibilityRole="link" style={styles.footerLink}><Text style={styles.link}>Login di sini</Text></Pressable></Link>
         </View>
       </View>
     </KeyboardAvoidingView>
@@ -88,10 +88,11 @@ const styles = StyleSheet.create({
   input: { borderColor: '#D6D6D6', borderRadius: 10, borderWidth: 1, color: '#212121', fontSize: 15, minHeight: 48, paddingHorizontal: 14 },
   passwordRow: { alignItems: 'center', borderColor: '#D6D6D6', borderRadius: 10, borderWidth: 1, flexDirection: 'row' },
   passwordInput: { color: '#212121', flex: 1, fontSize: 15, minHeight: 48, paddingHorizontal: 14 },
-  passwordToggle: { alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: 12 },
+  passwordToggle: { alignItems: 'center', justifyContent: 'center', minWidth: 48, minHeight: 48, paddingHorizontal: 12 },
   primaryButton: { alignItems: 'center', backgroundColor: PRIMARY, borderRadius: 10, justifyContent: 'center', marginTop: 24, minHeight: 52 },
   primaryButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
-  footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 20 },
+  footerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 20 },
+  footerLink: { minHeight: 48, minWidth: 48, justifyContent: 'center' },
   footerText: { color: '#757575', fontSize: 14 },
   link: { color: PRIMARY, fontSize: 14, fontWeight: '800' },
   pressed: { opacity: 0.72 },

@@ -68,7 +68,9 @@ async def test_register_login_refresh_logout_and_delete_account():
         logout = await client.post("/v1/auth/logout", headers={"Authorization": f"Bearer {login_tokens['access_token']}"})
         assert logout.status_code == 204
 
-        delete = await client.request("DELETE", "/v1/users/me", headers={"Authorization": f"Bearer {login_tokens['access_token']}"}, json={"confirmation": "HAPUS"})
+        assert (await client.get("/v1/auth/me", headers={"Authorization": f"Bearer {login_tokens['access_token']}"})).status_code == 401
+        fresh = (await client.post("/v1/auth/login", json={"email": email, "password": password})).json()["tokens"]
+        delete = await client.request("DELETE", "/v1/users/me", headers={"Authorization": f"Bearer {fresh['access_token']}"}, json={"confirmation": "HAPUS", "password": password})
         assert delete.status_code == 204
 
 
@@ -108,12 +110,13 @@ async def test_profile_update_persists_and_rejects_duplicate_email():
         second = await client.post("/v1/auth/register", json={"name": "Second Farmer", "email": "second@example.com", "password": password})
         assert first.status_code == second.status_code == 201
         headers = {"Authorization": f"Bearer {first.json()['tokens']['access_token']}"}
-        updated = await client.patch("/v1/users/me", headers=headers, json={"name": "Updated Farmer", "email": "UPDATED@example.com"})
+        updated = await client.patch("/v1/users/me", headers=headers, json={"name": "Updated Farmer", "email": "FIRST@example.com"})
         assert updated.status_code == 200
         assert updated.json()["name"] == "Updated Farmer"
-        assert updated.json()["email"] == "updated@example.com"
+        assert updated.json()["email"] == "first@example.com"
         profile = await client.get("/v1/users/me", headers=headers)
         assert profile.json() == updated.json()
         duplicate = await client.patch("/v1/users/me", headers=headers, json={"name": "Not Saved", "email": "second@example.com"})
-        assert duplicate.status_code == 409
+        assert duplicate.status_code == 403
+        assert duplicate.json()["detail"] == "EMAIL_CHANGE_REQUIRES_VERIFICATION"
         assert (await client.get("/v1/users/me", headers=headers)).json() == updated.json()

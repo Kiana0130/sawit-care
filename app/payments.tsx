@@ -5,7 +5,8 @@ import * as WebBrowser from 'expo-web-browser';
 
 import { ApiError, request } from '@/lib/api';
 import * as attemptStorage from '@/lib/payment-attempt-storage';
-import { createAttemptManager, createPaymentClient, paymentErrorMessage, paymentGrantLabel, paymentStatusLabel, safeCheckoutUrl, type Payment } from '@/lib/payments';
+import { createAttemptManager, createPaymentClient, openAuthorizedCheckout, paymentAmountLabel, paymentDateLabel, paymentErrorMessage, paymentGrantLabel, paymentStatusLabel, safeCheckoutUrl, type Payment } from '@/lib/payments';
+import { assertServerAuthorized } from '@/lib/network-authorization';
 import { useAuth } from '@/providers/auth-provider';
 
 const api = createPaymentClient(request);
@@ -64,7 +65,7 @@ export default function PaymentsScreen() {
   });
   const open = (payment: Payment) => void run(async () => {
     if (!payment.redirect_url || !safeCheckoutUrl(payment.redirect_url)) throw new Error('invalid checkout URL');
-    await WebBrowser.openBrowserAsync(payment.redirect_url);
+    await openAuthorizedCheckout(payment.redirect_url, assertServerAuthorized, WebBrowser.openBrowserAsync);
     setNotice('Menutup browser tidak menandakan pembayaran berhasil. Periksa status secara manual.');
   });
   const check = (payment: Payment) => void run(async () => {
@@ -86,15 +87,15 @@ export default function PaymentsScreen() {
       <Text style={styles.planDetail}>Pembayaran sekali untuk 30 hari dan tidak diperpanjang otomatis.</Text>
       <View style={styles.planDivider} />
       <Text style={styles.planDetail}>Kuota scan tanpa batas selama masa aktif PRO.</Text>
-      <Text style={styles.planDetail}>Fitur peta, pelacakan, dan laporan masih dalam pengembangan.</Text>
+      <Text style={styles.planDetail}>Peta pohon, riwayat perkembangan, dan laporan tersedia dengan PRO aktif.</Text>
       <Pressable accessibilityRole="button" disabled={busy || !loaded || hasUncertainCheckout} style={[styles.button, (busy || !loaded || hasUncertainCheckout) && styles.disabled]} onPress={() => create()}><Text style={styles.buttonText}>{user?.plan === 'pro' ? 'Perpanjang PRO' : 'Pilih paket PRO'}</Text></Pressable>
     </View>
 
     <View style={styles.sandboxNotice}>
-      <Text style={styles.sandboxTitle}>Mode uji coba sandbox</Text>
-      <Text accessibilityRole="alert" style={styles.sandboxText}>Jangan gunakan rekening bank, kartu, atau dompet digital asli. Gunakan hanya data uji resmi Midtrans.</Text>
+      <Text style={styles.sandboxTitle}>Simulasi pembayaran (sandbox)</Text>
+      <Text accessibilityRole="alert" style={styles.sandboxText}>Ini hanya simulasi; tidak ada pembayaran nyata. Jangan gunakan rekening bank, kartu, atau dompet digital asli. Gunakan hanya data uji resmi Midtrans.</Text>
     </View>
-    <Text style={styles.helpText}>Akses diberikan setelah pembayaran diverifikasi server. Setelah menutup pembayaran, periksa status transaksi Anda.</Text>
+    <Text style={styles.helpText}>Akses PRO diberikan setelah transaksi simulasi diverifikasi. Setelah menutup halaman pembayaran, periksa status transaksi Anda.</Text>
     {busy ? <ActivityIndicator color="#206B38" style={styles.loading} /> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
@@ -103,6 +104,8 @@ export default function PaymentsScreen() {
     {loaded && items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Belum ada pembayaran</Text><Text style={styles.caption}>Transaksi Anda akan muncul di sini.</Text></View> : null}
     {items.map(item => <View key={item.order_id} style={styles.card}>
       <View style={styles.transactionHeader}><Text style={styles.transactionTitle}>Paket PRO</Text><Text style={styles.status}>{paymentStatusLabel(item.status)}</Text></View>
+      <Text style={styles.caption}>Tanggal dibuat</Text><Text style={styles.text}>{paymentDateLabel(item.created_at)}</Text>
+      <Text style={styles.caption}>Jumlah transaksi</Text><Text style={styles.text}>{paymentAmountLabel(item.amount)}</Text>
       <Text style={styles.caption}>ID transaksi</Text><Text selectable style={styles.order}>{item.order_id}</Text>
       <Text style={styles.text}>{paymentGrantLabel(item)}</Text>
       {item.status === 'checkout_uncertain' ? <Text style={styles.error}>Jangan buat pembayaran baru. Hubungi operator dengan ID order untuk pemeriksaan manual.</Text> : null}

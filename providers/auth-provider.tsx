@@ -2,17 +2,24 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { PropsWithChildren } from 'react';
 import { router } from 'expo-router';
 
-import { changePassword as apiChangePassword, getProfile, login as apiLogin, logout as apiLogout, register as apiRegister, updateProfile as apiUpdateProfile, User } from '@/lib/api';
-import { clearTokens, getAccessToken } from '@/lib/auth-storage';
+import { bindSessionIdentity, changePassword as apiChangePassword, clearSessionIdentity, clearSessionTokens, getSessionGeneration, deleteAccount as apiDeleteAccount, getProfile, login as apiLogin, logout as apiLogout, register as apiRegister, updateProfile as apiUpdateProfile, User } from '@/lib/api';
+import { getAccessToken, isLogoutMarked } from '@/lib/auth-storage';
+import { readCache } from '@/lib/offline-storage';
+
+import { setServerAuthorized, subscribeServerAuthorization } from '@/lib/network-authorization';
 
 type AuthContextValue = {
   user: User | null;
+  tokenGeneration: number;
   loading: boolean;
+  offline: boolean;
+  reconnect: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   updateProfile: (name: string, email: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  deleteAccount: (password: string, confirmation: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -21,33 +28,101 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: PropsWithChildren) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
+  const [tokenGeneration, setTokenGeneration] = useState(getSessionGeneration);
+  const session = useMemo(() => ({ generation: 0, identityWrites: Promise.resolve(), locked: false }), []);
+
+  const identityMutation = useCallback((generation: number, action: () => Promise<void>, reportFailure = false) => {
+    const operation = session.identityWrites.then(async () => {
+      if (generation === session.generation) await action();
+    });
+    session.identityWrites = operation.catch(() => {});
+    return reportFailure ? operation : operation.catch(() => {});
+  }, [session]);
 
   const loadSession = useCallback(async () => {
+    if (session.locked) return;
+    const generation = ++session.generation;
+    const tokenGeneration = getSessionGeneration();
+    setServerAuthorized(false);
     try {
+      const logoutMarked = await isLogoutMarked();
+      if (generation !== session.generation) return;
+      if (logoutMarked) { setUser(null); return; }
       const token = await getAccessToken();
-      if (token) setUser(await getProfile());
-    } catch {
-      await clearTokens();
-      setUser(null);
+      if (generation !== session.generation) return;
+      if (token) {
+        const profile = await getProfile();
+        if (generation !== session.generation) return;
+        await identityMutation(generation, async () => { await bindSessionIdentity(tokenGeneration, profile); });
+        if (generation !== session.generation) return;
+        setServerAuthorized(true);
+        setOffline(false);
+        setTokenGeneration(tokenGeneration);
+        setUser(profile);
+      }
+    } catch (error) {
+      if (generation !== session.generation) return;
+      if (error && typeof error === 'object' && 'status' in error && error.status === 401) {
+        setUser(null);
+        await clearSessionTokens(tokenGeneration).catch(() => {});
+        await identityMutation(generation, async () => { await clearSessionIdentity(tokenGeneration); });
+      } else if (error && typeof error === 'object' && 'status' in error && error.status === 0) {
+        // Offline identity restoration stays disabled until end-to-end account
+        // isolation, authorization, and native storage behavior are verified.
+        setOffline(true);
+        // Keep only an already authenticated in-memory session. Cold-start
+        // restoration from persisted identity remains disabled.
+
+      } else {
+        setUser(null);
+      }
     } finally {
-      setLoading(false);
+      if (generation === session.generation) setLoading(false);
     }
-  }, []);
+  }, [session, identityMutation]);
 
   useEffect(() => {
+    const unsubscribe = subscribeServerAuthorization?.(authorized => {
+      if (!authorized) setOffline(true);
+    });
     void loadSession();
+    return unsubscribe;
   }, [loadSession]);
 
   const value = useMemo<AuthContextValue>(() => ({
     user,
+    tokenGeneration,
     loading,
+    offline,
+    reconnect: loadSession,
     async login(email, password) {
-      const result = await apiLogin(email, password);
+      const generation = ++session.generation;
+      const pending = apiLogin(email, password);
+      const tokenGeneration = getSessionGeneration();
+      const result = await pending;
+      if (generation !== session.generation) return;
+      await identityMutation(generation, async () => { await bindSessionIdentity(tokenGeneration, result.user, result.tokens.refresh_token); });
+      if (generation !== session.generation) return;
+      setLoading(false);
+      session.locked = false;
+      setServerAuthorized(true); setOffline(false);
+      setTokenGeneration(tokenGeneration);
       setUser(result.user);
       router.replace('/(tabs)');
     },
     async register(name, email, password) {
-      const result = await apiRegister(name, email, password);
+      const generation = ++session.generation;
+      const pending = apiRegister(name, email, password);
+      const tokenGeneration = getSessionGeneration();
+      const result = await pending;
+      if (generation !== session.generation) return;
+      await identityMutation(generation, async () => { await bindSessionIdentity(tokenGeneration, result.user, result.tokens.refresh_token); });
+      if (generation !== session.generation) return;
+      setLoading(false);
+      session.locked = false;
+      setServerAuthorized(true); setOffline(false);
+      setTokenGeneration(tokenGeneration);
       setUser(result.user);
       router.replace('/(tabs)');
     },
@@ -60,23 +135,68 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setUser(current => current && current.id === updated.id ? updated : current);
     },
     async changePassword(currentPassword, newPassword) {
+      const generation = session.generation;
+      const tokenGeneration = getSessionGeneration();
       await apiChangePassword(currentPassword, newPassword);
+      if (generation !== session.generation) return;
+      const cleanupGeneration = ++session.generation;
+      session.locked = true;
+      setServerAuthorized(false);
+      await identityMutation(cleanupGeneration, async () => { await clearSessionIdentity(tokenGeneration); });
       try {
-        await clearTokens();
+        await clearSessionTokens(tokenGeneration);
       } finally {
-        setUser(null);
-        router.replace({ pathname: '/login', params: { passwordChanged: '1' } });
+        if (cleanupGeneration === session.generation) {
+          setLoading(false); setUser(null);
+          router.replace({ pathname: '/login', params: { passwordChanged: '1' } });
+        }
+      }
+    },
+    async deleteAccount(password, confirmation) {
+      const generation = session.generation;
+      const tokenGeneration = getSessionGeneration();
+      await apiDeleteAccount(password, confirmation);
+      if (generation !== session.generation) return;
+      const cleanupGeneration = ++session.generation;
+      session.locked = true;
+      setServerAuthorized(false);
+      await identityMutation(cleanupGeneration, async () => {
+        await clearSessionIdentity(tokenGeneration).catch(() => {});
+        if (user && cleanupGeneration === session.generation) await readCache.clearUser(user.id);
+      });
+      try { await clearSessionTokens(tokenGeneration); } finally {
+        if (cleanupGeneration === session.generation) {
+          setLoading(false); setUser(null); router.replace('/login');
+        }
       }
     },
     async logout() {
+      const generation = ++session.generation;
+      session.locked = true;
+      let tokenGeneration = getSessionGeneration();
+      setServerAuthorized(false);
+      setUser(null);
       try {
-        await apiLogout();
+        const pending = apiLogout(!offline);
+        tokenGeneration = getSessionGeneration();
+        await pending;
       } finally {
-        setUser(null);
-        router.replace('/login');
+        try {
+          try {
+            await identityMutation(generation, async () => {
+              await clearSessionIdentity(tokenGeneration);
+            }, true);
+          } finally {
+            if (user && generation === session.generation) await readCache.clearUser(user.id);
+          }
+        } finally {
+          if (generation === session.generation) {
+            setLoading(false); setUser(null); router.replace('/login');
+          }
+        }
       }
     },
-  }), [loading, user]);
+  }), [loading, user, tokenGeneration, offline, loadSession, session, identityMutation]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

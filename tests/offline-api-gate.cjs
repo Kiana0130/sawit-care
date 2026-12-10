@@ -1,0 +1,5 @@
+const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm'), ts=require('typescript');
+function load(path, requireFn) { const mod={exports:{}}; const code=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText; vm.runInThisContext('(function(require,module,exports){'+code+'\n})')(requireFn,mod,mod.exports); return mod.exports; }
+const gate=load('lib/network-authorization.ts',()=>{}); let calls=0; const old=global.fetch; global.fetch=async()=>{calls++;return new Response('{}')};
+const api=load('lib/api.ts',n=>n==='@/lib/network-authorization'?gate:{getAccessToken:async()=> 'a'});
+(async()=>{await assert.rejects(api.requestResponse('/trees')); await assert.rejects(api.requestResponse('/trees',{method:'POST'})); assert.equal(calls,0); await api.getProfile(); assert.equal(calls,1); gate.setServerAuthorized(true); await api.requestResponse('/trees',{method:'POST'}); assert.equal(calls,2); console.log('network requests require authorization except profile verification');})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>global.fetch=old);

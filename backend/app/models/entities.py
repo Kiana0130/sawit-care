@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -49,12 +49,26 @@ class DiseaseClass(UUIDPrimaryKeyMixin, Base):
     scans: Mapped[list["Scan"]] = relationship(back_populates="disease_class")
 
 
+class Tree(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "trees"
+    __table_args__ = (
+        CheckConstraint("latitude >= -90 AND latitude <= 90", name="ck_tree_latitude"),
+        CheckConstraint("longitude >= -180 AND longitude <= 180", name="ck_tree_longitude"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+
+
 class Scan(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "scans"
     __table_args__ = (UniqueConstraint("user_id", "client_id", name="uq_scans_user_client"),)
 
     client_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    tree_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("trees.id", ondelete="SET NULL"), nullable=True, index=True)
     disease_class_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("disease_classes.id", ondelete="SET NULL"), nullable=True
     )
@@ -65,6 +79,15 @@ class Scan(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     user: Mapped[User] = relationship(back_populates="scans")
     disease_class: Mapped[DiseaseClass | None] = relationship(back_populates="scans")
+
+
+class PhotoCleanupJob(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "photo_cleanup_jobs"
+
+    # Deliberately no foreign key: jobs must survive account deletion.
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    image_object_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
 
 class DailyScanUsage(Base):
@@ -84,6 +107,7 @@ class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     client_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     order_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="created")
+    amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
     redirect_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     granted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

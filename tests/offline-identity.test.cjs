@@ -1,0 +1,20 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const source = ts.transpileModule(fs.readFileSync('lib/offline-identity-core.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const mod = { exports: {} };
+vm.runInNewContext(source, { module: mod, exports: mod.exports });
+(async () => {
+  let value = null;
+  const store = { get: async () => value, set: async v => { value = v; }, clear: async () => { value = null; } };
+  const identity = mod.exports.createOfflineIdentity(store, async token => `hash:${token}`);
+  const user = { id: '1', name: 'User', email: 'u@example.test', plan: 'free', subscription_end_date: null };
+  await identity.save(user, 'refresh-a');
+  assert.equal((await identity.restore('refresh-a')).id, '1');
+  assert.equal(await identity.restore('refresh-b'), null);
+  assert.equal(await identity.restore(null), null);
+  value = 'invalid json';
+  assert.equal(await identity.restore('refresh-a'), null);
+  console.log('offline identity is tied to the refresh token and fails closed');
+})().catch(error => { console.error(error); process.exitCode = 1; });

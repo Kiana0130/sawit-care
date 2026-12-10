@@ -1,18 +1,22 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+import base64
+import binascii
 from io import BytesIO
+import json
 import logging
 import os
 from pathlib import Path
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from sqlalchemy import func, select, update
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import effective_plan, get_current_user
 from app.core.database import get_db
 from app.models import DailyScanUsage, Scan, User
+from app.services.image_quality import quality_reasons
 
 router = APIRouter(prefix="/scans", tags=["scans"])
 logger = logging.getLogger(__name__)
@@ -27,6 +31,7 @@ WITA = ZoneInfo("Asia/Makassar")
 def serialize_scan(scan: Scan) -> dict:
     return {
         "id": str(scan.id), "client_id": str(scan.client_id), "status": scan.status,
+        "tree_id": str(scan.tree_id) if scan.tree_id else None,
         "disease": None, "confidence": None, "image_url": None,
         "scanned_at": scan.scanned_at.isoformat(),
     }
@@ -34,6 +39,18 @@ def serialize_scan(scan: Scan) -> dict:
 
 def _wita_today(now: datetime | None = None) -> date:
     return (now or datetime.now(timezone.utc)).astimezone(WITA).date()
+
+
+def history_visible(scan: Scan, user: User) -> bool:
+    scanned_at = scan.scanned_at
+    if scanned_at.tzinfo is None:
+        scanned_at = scanned_at.replace(tzinfo=timezone.utc)
+    return effective_plan(user) == "pro" or scanned_at >= datetime.now(timezone.utc) - timedelta(days=7)
+
+
+def require_recovery_visibility(scan: Scan, user: User) -> None:
+    if not history_visible(scan, user):
+        raise HTTPException(status_code=403, detail="HISTORY_UPGRADE_REQUIRED", headers={"Cache-Control": "no-store"})
 
 
 async def _read_and_validate_image(image: UploadFile) -> bytes:
@@ -53,9 +70,14 @@ async def _read_and_validate_image(image: UploadFile) -> bytes:
         with Image.open(BytesIO(data)) as decoded:
             if decoded.format not in {"JPEG", "PNG", "WEBP"} or max(decoded.size) > MAX_IMAGE_SIDE:
                 raise HTTPException(status_code=422, detail="IMAGE_NOT_VALID")
+            # verify() alone does not decode JPEG pixels and misses truncation.
+            decoded.load()
+            reasons = quality_reasons(decoded)
+            if reasons:
+                raise HTTPException(status_code=422, detail={"code": "IMAGE_NOT_VALID", "reasons": reasons})
     except HTTPException:
         raise
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
         raise HTTPException(status_code=422, detail="IMAGE_NOT_VALID") from None
     return data
 
@@ -128,13 +150,14 @@ async def create_scan(
         Scan.user_id == user_id, Scan.client_id == client_id,
     ))
     if existing:
+        require_recovery_visibility(existing, locked_user)
         return serialize_scan(existing)
-    image_data = await _read_and_validate_image(image)
     usage = await session.get(DailyScanUsage, (user_id, today))
     if usage is None:
         raise RuntimeError("Daily scan usage row was not created")
     if plan != "pro" and usage.scan_count >= 5:
         raise HTTPException(status_code=429, detail="SCAN_QUOTA_EXCEEDED")
+    image_data = await _read_and_validate_image(image)
     extension = ALLOWED_CONTENT_TYPES.get(image.content_type)
     if extension is None:
         raise HTTPException(status_code=422, detail="IMAGE_NOT_VALID")
@@ -147,14 +170,25 @@ async def create_scan(
         image_object_key=str(image_path), status="pending", scanned_at=datetime.now(timezone.utc),
     )
     session.add(scan)
+    commit_started = False
     try:
         image_path.write_bytes(image_data)
         await session.flush()
         usage.scan_count += 1
+        commit_started = True
         await session.commit()
     except Exception:
-        await session.rollback()
-        image_path.unlink(missing_ok=True)
+        try:
+            await session.rollback()
+        except Exception:
+            # A failed rollback does not establish the transaction's outcome.
+            logger.exception("Scan rollback failed; preserving photo %s", image_path)
+        else:
+            if not commit_started:
+                image_path.unlink(missing_ok=True)
+            else:
+                # Rollback after a commit error cannot undo an already committed row.
+                logger.warning("Scan commit outcome unknown; preserving photo %s", image_path)
         raise
     await session.refresh(scan)
     return serialize_scan(scan)
@@ -165,9 +199,23 @@ async def list_scans(
     status_filter: str = Query("all", alias="status", pattern="^(all|healthy|sick|pending)$"),
     sort: str = Query("latest", pattern="^(latest|oldest)$"),
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+    cursor: str | None = Query(None, max_length=1024),
+    start_date: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end_date: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
     current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db),
 ):
+    try:
+        start_day = date.fromisoformat(start_date) if start_date is not None else None
+        end_day = date.fromisoformat(end_date) if end_date is not None else None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="INVALID_DATE_RANGE") from None
+    if (start_day is None) != (end_day is None) or (start_day and end_day and (start_day > end_day or start_day == date.min or end_day == date.max)):
+        raise HTTPException(status_code=422, detail="INVALID_DATE_RANGE")
     query = select(Scan).where(Scan.user_id == current_user.id)
+    if start_day and end_day:
+        start = datetime.combine(start_day, time.min, WITA).astimezone(timezone.utc)
+        end = datetime.combine(end_day + timedelta(days=1), time.min, WITA).astimezone(timezone.utc)
+        query = query.where(Scan.scanned_at >= start, Scan.scanned_at < end)
     if effective_plan(current_user) != "pro":
         query = query.where(Scan.scanned_at >= datetime.now(timezone.utc) - timedelta(days=7))
     if status_filter == "healthy":
@@ -177,10 +225,46 @@ async def list_scans(
     elif status_filter == "pending":
         query = query.where(Scan.status == "pending")
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    if cursor:
+        try:
+            payload = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)))
+            cursor_time = datetime.fromisoformat(payload['time'])
+            cursor_id = UUID(payload['id'])
+            if payload['sort'] != sort or payload['status'] != status_filter or payload['start'] != start_date or payload['end'] != end_date:
+                raise ValueError('cursor filters changed')
+        except (ValueError, TypeError, KeyError, AttributeError, binascii.Error, UnicodeDecodeError):
+            raise HTTPException(status_code=422, detail='INVALID_CURSOR') from None
+        if sort == 'latest':
+            query = query.where(or_(Scan.scanned_at < cursor_time, and_(Scan.scanned_at == cursor_time, Scan.id < cursor_id)))
+        else:
+            query = query.where(or_(Scan.scanned_at > cursor_time, and_(Scan.scanned_at == cursor_time, Scan.id > cursor_id)))
     order = Scan.scanned_at.desc() if sort == "latest" else Scan.scanned_at.asc()
-    items = list((await session.scalars(query.order_by(order).offset((page - 1) * page_size).limit(page_size))).all())
+    tie_order = Scan.id.desc() if sort == "latest" else Scan.id.asc()
+    items = list((await session.scalars(query.order_by(order, tie_order).offset(0 if cursor else (page - 1) * page_size).limit(page_size + 1))).all())
+    has_more = len(items) > page_size
+    items = items[:page_size]
+    next_cursor = None
+    if has_more:
+        last = items[-1]
+        payload = {'time': last.scanned_at.isoformat(), 'id': str(last.id), 'sort': sort, 'status': status_filter, 'start': start_date, 'end': end_date}
+        next_cursor = base64.urlsafe_b64encode(json.dumps(payload, separators=(',', ':')).encode()).decode().rstrip('=')
     return {"items": [serialize_scan(scan) for scan in items], "page": page,
-            "page_size": page_size, "total": total, "has_more": page * page_size < total}
+            "page_size": page_size, "total": total, "has_more": has_more, "next_cursor": next_cursor}
+
+
+@router.get("/by-client/{client_id}")
+async def get_scan_by_client_id(
+    client_id: UUID, response: Response, current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    scan = await session.scalar(select(Scan).where(
+        Scan.client_id == client_id, Scan.user_id == current_user.id,
+    ))
+    if scan is None:
+        raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND", headers={"Cache-Control": "no-store"})
+    require_recovery_visibility(scan, current_user)
+    response.headers["Cache-Control"] = "no-store"
+    return serialize_scan(scan)
 
 
 @router.get("/{scan_id}")
@@ -189,7 +273,7 @@ async def get_scan(
     session: AsyncSession = Depends(get_db),
 ):
     scan = await session.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == current_user.id))
-    if scan is None:
+    if scan is None or not history_visible(scan, current_user):
         raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND")
     return serialize_scan(scan)
 
@@ -200,7 +284,7 @@ async def get_scan_photo(
     session: AsyncSession = Depends(get_db),
 ):
     scan = await session.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == current_user.id))
-    if scan is None:
+    if scan is None or not history_visible(scan, current_user):
         raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND")
     image_path = Path(scan.image_object_key)
     if not image_path.is_file():
@@ -218,7 +302,19 @@ async def delete_scan(
     scan = await session.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == current_user.id))
     if scan is None:
         raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND")
-    image_path = Path(scan.image_object_key)
+    # The cleanup record and scan deletion must commit together; the worker
+    # can retry after a crash or a temporary filesystem failure.
+    from app.models.entities import PhotoCleanupJob
+    from app.services.photo_cleanup import process_cleanup_jobs
+
+    job = PhotoCleanupJob(user_id=scan.user_id, image_object_key=scan.image_object_key)
+    session.add(job)
+    await session.flush()
+    job_id = job.id
     await session.delete(scan)
     await session.commit()
-    image_path.unlink(missing_ok=True)
+    try:
+        await process_cleanup_jobs(session, job_ids=[job_id], limit=1)
+    except Exception:
+        await session.rollback()
+        logger.exception("Immediate photo cleanup failed for scan %s", scan_id)

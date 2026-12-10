@@ -4,6 +4,8 @@
 **Tanggal:** 2026-11-03
 **Sumber:** SRS Sawit Care, SDD Sawit Care, keputusan proyek
 
+**Catatan status:** dokumen ini adalah rancangan/kontrak historis, bukan bukti implementasi atau kesiapan produksi. Jika bertentangan, lihat [keputusan dan gap terkini](DECISIONS-AND-GAPS.md) dan kode; SRS asli tidak diubah.
+
 Dokumen ini menerjemahkan kebutuhan SRS/SDD menjadi keputusan teknis yang dapat dipakai bersama oleh frontend, backend, AI, database, storage, dan integrasi pembayaran. Fitur tidak boleh mengubah kontrak di dokumen ini secara diam-diam; perubahan harus dicatat pada bagian *Decision Log*.
 
 ## 1. Keputusan yang sudah dikunci
@@ -19,7 +21,7 @@ Dokumen ini menerjemahkan kebutuhan SRS/SDD menjadi keputusan teknis yang dapat 
 | Auth | Access token JWT 15 menit + refresh token opaque 30 hari; refresh token di-hash di PostgreSQL dan token client disimpan menggunakan Expo SecureStore |
 | Bahasa/waktu | UI Bahasa Indonesia; waktu bisnis menggunakan WITA (`UTC+08:00`) |
 | Paket | Free dan PRO; otorisasi PRO wajib diperiksa backend |
-| Pembayaran | Midtrans; status PRO hanya berubah setelah webhook tervalidasi backend |
+| Pembayaran | Midtrans sandbox; webhook tervalidasi atau pemeriksaan status server dapat memperbarui PRO |
 | Offline | Cache terbatas untuk riwayat, dashboard, dan data peta; scan baru, PDF, dan upgrade memerlukan internet |
 
 ## 2. Ruang lingkup versi pertama
@@ -42,7 +44,7 @@ Dokumen ini menerjemahkan kebutuhan SRS/SDD menjadi keputusan teknis yang dapat 
 - Dashboard lanjutan.
 - Midtrans dan subscription.
 - Export PDF.
-- Offline cache dan sinkronisasi.
+- Offline cache baca saja; tidak ada sinkronisasi penulisan offline.
 
 Fitur lanjutan menggunakan model data dan kontrak inti di dokumen ini; tidak boleh membuat format hasil scan yang berbeda.
 
@@ -441,40 +443,11 @@ Jika invalid, backend mengembalikan `422 IMAGE_NOT_VALID` dengan detail yang dap
 
 Threshold blur dan brightness belum boleh dikunci berdasarkan perkiraan. Threshold ditentukan melalui eksperimen dataset/foto nyata setelah dataset tersedia, lalu disimpan sebagai konfigurasi backend dan dicatat bersama hasil pengujian.
 
-## 11. Offline dan sinkronisasi
+## 11. Offline: keputusan dan implementasi
 
-### 11.1 Yang boleh diakses offline
+Keputusan produk: offline **hanya baca**, tanpa antrean mutasi atau sinkronisasi penulisan. Data PRO yang telah tersimpan secara lokal boleh dibaca tanpa batas umur selama masih tersedia; ini bukan jaminan cache bertahan, akses sesi offline setelah restart, atau otorisasi PRO online. Detail implementasi dan perbedaan dari keputusan ada di [OFFLINE-READ-CACHE.md](OFFLINE-READ-CACHE.md) dan [DECISIONS-AND-GAPS.md](DECISIONS-AND-GAPS.md).
 
-- Riwayat scan yang sudah tercache.
-- Ringkasan dashboard yang sudah tercache.
-- Data marker/peta yang sudah tercache.
-
-### 11.2 Yang memerlukan koneksi
-
-- Scan baru dan inference AI.
-- Export PDF.
-- Upgrade PRO.
-- Login/registrasi baru.
-- Sinkronisasi ke server.
-
-### 11.3 Kontrak cache
-
-Cache menyimpan:
-
-- `data`.
-- `cached_at` dalam WITA.
-- `schema_version`.
-- `last_sync_cursor` bila pagination/sync cursor digunakan.
-
-Cache corrupt atau schema tidak cocok harus dihapus dan tidak boleh membuat aplikasi crash.
-
-### 11.4 Idempotency dan retry
-
-- Client membuat UUID untuk operasi yang mendukung sinkronisasi.
-- Request ulang dengan `client_id` yang sama harus mengembalikan hasil yang sama atau `DUPLICATE_REQUEST`, bukan membuat data baru.
-- Retry hanya untuk kegagalan jaringan/time-out, bukan untuk validation error atau permission error.
-- Konflik update tree menggunakan `updated_at`/versi server; kebijakan default adalah server menang dan client menerima data terbaru.
-- Queue lokal tidak boleh mengirim password atau token sebagai payload.
+Cache mencakup ringkasan dashboard, halaman riwayat tertentu, dan data daftar/marker pohon yang pernah dimuat; foto dan tile peta tidak disimpan. Waktu cache disimpan sebagai ISO dan ditampilkan sebagai WITA. Penulisan, scan, ekspor, pembayaran dan login memerlukan server. Tidak ada cursor sinkronisasi atau resolusi konflik offline.
 
 ## 12. Keamanan minimum
 
@@ -494,7 +467,7 @@ Keputusan berikut sengaja ditunda karena membutuhkan input atau pengujian yang b
 
 1. Dataset dan model AI belum tersedia; daftar kelas penyakit final belum dapat ditetapkan.
 2. Threshold blur/brightness ditetapkan setelah eksperimen dataset/foto nyata.
-3. Paket PRO: harga, durasi, dan aturan perpanjangan belum ditetapkan; nilai disimpan sebagai konfigurasi.
+3. Nilai sandbox saat ini Rp25.000 untuk 30 hari tanpa perpanjangan otomatis; kebijakan dan harga produksi belum ditetapkan.
 
 ## 14. Definition of Done Prioritas 0
 
@@ -520,10 +493,10 @@ Prioritas 0 dianggap selesai apabila:
 | ADR-003 | Foto disimpan di object storage S3-compatible | Disetujui |
 | ADR-004 | Google Maps melalui `react-native-maps` | Disetujui |
 | ADR-005 | Access token 15 menit + refresh token opaque 30 hari; refresh token di-hash di PostgreSQL dan token client di SecureStore | Disetujui |
-| ADR-006 | Status PRO hanya berubah setelah webhook Midtrans tervalidasi | Disetujui dari SRS/SDD |
+| ADR-006 | Status PRO diperbarui melalui rekonsiliasi status Midtrans server; webhook diverifikasi dahulu | Implementasi sandbox; produksi belum diverifikasi |
 | ADR-007 | MinIO untuk development dan S3-compatible production melalui environment variable | Disetujui |
 | ADR-008 | Foto JPEG/PNG/WebP, maksimal 10 MB dan sisi terpanjang 2048 px | Disetujui |
 | ADR-009 | Scan gagal sebelum hasil valid tersimpan tidak mengurangi kuota | Disetujui |
 | ADR-010 | Tren: sakit→sehat membaik, label sama tetap, sehat→sakit memburuk; confidence hanya ditampilkan | Disetujui |
 | ADR-011 | Nama penyakit belum dikunci sebelum dataset dan model tersedia/tervalidasi | Disetujui |
-| ADR-012 | Offline terbatas pada data yang sudah tercache | Disetujui dari SRS/SDD |
+| ADR-012 | Offline hanya baca; data PRO lokal tidak punya batas umur selama tersedia | Keputusan produk; lihat gap implementasi |

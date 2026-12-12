@@ -1,6 +1,7 @@
 import { clearLogoutMark, clearTokens, getAccessToken, getRefreshToken, markLogout, saveTokens } from '@/lib/auth-storage';
 import { assertServerAuthorized, setServerAuthorized } from '@/lib/network-authorization';
 import { offlineIdentity } from '@/lib/offline-identity';
+import { getDeviceId } from '@/lib/device-identity';
 import { serverImageQualityMessage } from '@/lib/image-quality-errors';
 
 // All token mutations performed here are serialized within this JS runtime.
@@ -232,9 +233,10 @@ async function refreshSession(generation: number): Promise<boolean> {
 export async function register(name: string, email: string, password: string): Promise<AuthResponse> {
   const generation = ++sessionGeneration;
   await logoutPending;
+  const deviceId = await getDeviceId();
   const result = await request<AuthResponse>('/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ name, email, password }),
+    body: JSON.stringify({ name, email, password, ...(deviceId ? { device_id: deviceId } : {}) }),
   }, generation);
   if (!await mutateTokens(generation, async () => {
     await offlineIdentity.clear();
@@ -249,9 +251,10 @@ export async function register(name: string, email: string, password: string): P
 export async function login(email: string, password: string): Promise<AuthResponse> {
   const generation = ++sessionGeneration;
   await logoutPending;
+  const deviceId = await getDeviceId();
   const result = await request<AuthResponse>('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, ...(deviceId ? { device_id: deviceId } : {}) }),
   }, generation);
   if (!await mutateTokens(generation, async () => {
     await offlineIdentity.clear();

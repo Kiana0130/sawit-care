@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.main import app
-from app.models import DailyScanUsage, DiseaseClass, RefreshToken, Scan, User
+from app.models import DailyScanUsage, ConditionClass, RefreshToken, Scan, User
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite://")
 engine = create_async_engine(TEST_DATABASE_URL, poolclass=StaticPool, pool_pre_ping=True)
@@ -255,13 +255,13 @@ async def test_history_cursor_survives_insertion(scan_user):
     now = datetime.now(timezone.utc)
     ids = [uuid.uuid4() for _ in range(3)]
     async with SessionLocal() as session:
-        session.add_all([Scan(id=id, client_id=uuid.uuid4(), user_id=user.id, image_object_key='x', status='pending', scanned_at=now - timedelta(minutes=i)) for i, id in enumerate(ids)])
+        session.add_all([Scan(id=id, client_id=uuid.uuid4(), user_id=user.id, image_path='x', status='pending', scanned_at=now - timedelta(minutes=i)) for i, id in enumerate(ids)])
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         first = (await client.get('/v1/scans', params={'page_size': 2}, headers=request_headers(token))).json()
         assert [item['id'] for item in first['items']] == list(map(str, ids[:2]))
         async with SessionLocal() as session:
-            session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, image_object_key='x', status='pending', scanned_at=now + timedelta(minutes=1)))
+            session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, image_path='x', status='pending', scanned_at=now + timedelta(minutes=1)))
             await session.commit()
         second = (await client.get('/v1/scans', params={'page_size': 2, 'cursor': first['next_cursor']}, headers=request_headers(token))).json()
         assert [item['id'] for item in second['items']] == [str(ids[2])]
@@ -280,7 +280,7 @@ async def test_history_cursor_range_ties_and_deletion(scan_user, sort, plan):
         if plan == 'pro':
             stored_user.pro_expires_at = now + timedelta(days=1)
         ids = sorted(uuid.uuid4() for _ in range(4))
-        scans = [Scan(id=id, client_id=uuid.uuid4(), user_id=user.id, image_object_key='x', status='pending', scanned_at=now) for id in ids]
+        scans = [Scan(id=id, client_id=uuid.uuid4(), user_id=user.id, image_path='x', status='pending', scanned_at=now) for id in ids]
         session.add_all(scans)
         await session.commit()
     wita_day = (now + timedelta(hours=8)).date().isoformat()
@@ -325,7 +325,7 @@ async def test_history_range_filters_wita_before_pagination(scan_user):
         user_db.plan = "pro"
         user_db.pro_expires_at = datetime.now(timezone.utc) + timedelta(days=30)
         for hour in (15, 16, 17):
-            session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, status="pending", image_object_key="unused", scanned_at=datetime(2026, 5, 1, hour, tzinfo=timezone.utc)))
+            session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, status="pending", image_path="unused", scanned_at=datetime(2026, 5, 1, hour, tzinfo=timezone.utc)))
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/v1/scans", headers=request_headers(token), params={"start_date": "2026-05-02", "end_date": "2026-05-02", "page_size": 1})

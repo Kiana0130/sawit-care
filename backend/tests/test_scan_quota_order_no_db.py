@@ -20,7 +20,7 @@ async def test_quota_rejected_before_decode_but_retry_still_succeeds(concurrent_
     async with sessions() as session:
         session.add(DailyScanUsage(user_id=user.id, usage_date=scans._wita_today(), scan_count=5))
         session.add(Scan(id=existing_id, client_id=existing_client_id, user_id=user.id,
-                         image_object_key='unused', status='pending', scanned_at=datetime.now(timezone.utc)))
+                         image_path='unused', status='pending', scanned_at=datetime.now(timezone.utc)))
         await session.commit()
     async def forbidden_decode(_image):
         raise AssertionError('quota must be checked before image decode')

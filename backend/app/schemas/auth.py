@@ -7,6 +7,7 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: EmailStr = Field(max_length=150)
     password: str = Field(min_length=12, max_length=128)
+    device_id: str | None = Field(default=None, min_length=8, max_length=128)
 
     @field_validator("email")
     @classmethod
@@ -19,6 +20,9 @@ class LoginRequest(BaseModel):
 
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+    # Optional so web and older clients keep working; the server enforces
+    # single-device only when a stable device identifier is supplied.
+    device_id: str | None = Field(default=None, min_length=8, max_length=128)
 
     @field_validator("email")
     @classmethod

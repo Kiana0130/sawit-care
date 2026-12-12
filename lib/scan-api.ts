@@ -32,11 +32,21 @@ export type ScanItem = {
   id: string;
   client_id: string;
   status: ScanStatus;
-  disease: null;
-  confidence: null;
-  image_url: null;
+  disease: string | null;
+  category: string | null;
+  treatment: string | null;
+  confidence: number | null;
+  result_status: string | null;
+  image_url: string | null;
   scanned_at: string;
   tree_id: string | null;
+};
+
+/** Model 2 verdict produced on the device. The server stores it, it never infers. */
+export type ScanClassification = {
+  conditionCode: string;
+  confidence: number;
+  model2Version: string;
 };
 
 export type ScanPhotoSource = { uri: string; headers?: Record<string, string> };
@@ -67,7 +77,7 @@ type DashboardSummary = {
   last_updated_at: string | null;
 };
 
-export async function submitScan(uri: string, clientId = randomUUID(), beforeUpload?: () => Promise<void>, generation = getSessionGeneration()) {
+export async function submitScan(uri: string, clientId = randomUUID(), beforeUpload?: () => Promise<void>, generation = getSessionGeneration(), classification?: ScanClassification) {
   assertSessionGeneration(generation);
   assertServerAuthorized();
   let prepared: Awaited<ReturnType<typeof prepareScanImage>> | undefined;
@@ -104,7 +114,14 @@ export async function submitScan(uri: string, clientId = randomUUID(), beforeUpl
             fieldName: 'image',
             mimeType: processed.mimeType,
             headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-            parameters: { client_id: clientId },
+            parameters: {
+              client_id: clientId,
+              ...(classification ? {
+                condition_code: classification.conditionCode,
+                confidence: String(classification.confidence),
+                model2_version: classification.model2Version,
+              } : {}),
+            },
             signal: controller.signal,
           }).catch((error: unknown) => {
             if (generation === getSessionGeneration()) setServerAuthorized(false);
@@ -152,6 +169,11 @@ export async function submitScan(uri: string, clientId = randomUUID(), beforeUpl
 
     const form = new FormData();
     form.append('client_id', clientId);
+    if (classification) {
+      form.append('condition_code', classification.conditionCode);
+      form.append('confidence', String(classification.confidence));
+      form.append('model2_version', classification.model2Version);
+    }
     const response = await fetch(processed.uri);
     form.append('image', await response.blob(), 'leaf-image.jpg');
     return await requestScan<ScanItem>('/scans', { method: 'POST', body: form }, generation);

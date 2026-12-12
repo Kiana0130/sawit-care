@@ -12,10 +12,12 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.api.dependencies import effective_plan, get_current_user
+from app.api.dependencies import attach_entitlement, effective_plan, get_current_user
 from app.core.database import get_db
 from app.models import DailyScanUsage, Scan, User
+from app.models.entities import ConditionClass
 from app.services.image_quality import quality_reasons
 
 router = APIRouter(prefix="/scans", tags=["scans"])
@@ -29,10 +31,16 @@ WITA = ZoneInfo("Asia/Makassar")
 
 
 def serialize_scan(scan: Scan) -> dict:
+    condition = scan.condition_class
     return {
         "id": str(scan.id), "client_id": str(scan.client_id), "status": scan.status,
         "tree_id": str(scan.tree_id) if scan.tree_id else None,
-        "disease": None, "confidence": None, "image_url": None,
+        "disease": condition.name if condition else None,
+        "category": condition.category if condition else None,
+        "treatment": condition.treatment if condition else None,
+        "confidence": float(scan.confidence) if scan.confidence is not None else None,
+        "result_status": scan.result_status,
+        "image_url": None,
         "scanned_at": scan.scanned_at.isoformat(),
     }
 
@@ -80,6 +88,33 @@ async def _read_and_validate_image(image: UploadFile) -> bytes:
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
         raise HTTPException(status_code=422, detail="IMAGE_NOT_VALID") from None
     return data
+
+
+async def _record_progress(session: AsyncSession, tree_id: UUID, scan: Scan) -> None:
+    """Compare this scan with the previous scan of the same tree (FR-24, SDD progress_records).
+
+    Only healthy vs not-healthy transitions are reported; anything else is STABLE,
+    because the model exposes one class per photo and no severity scale.
+    """
+    from app.models.entities import ProgressRecord
+
+    previous = await session.scalar(
+        select(Scan).where(Scan.tree_id == tree_id, Scan.id != scan.id)
+        .order_by(Scan.scanned_at.desc(), Scan.id.desc()).limit(1)
+    )
+    if previous is None:
+        return
+    def healthy(item: Scan) -> bool:
+        return item.status == "healthy"
+    if healthy(previous) == healthy(scan):
+        trend = "STABLE"
+    elif healthy(scan):
+        trend = "IMPROVING"
+    else:
+        trend = "WORSENING"
+    session.add(ProgressRecord(
+        tree_id=tree_id, previous_scan_id=previous.id, current_scan_id=scan.id, trend=trend,
+    ))
 
 
 async def _lock_daily_usage(session: AsyncSession, user_id: UUID, today: date) -> None:
@@ -137,18 +172,22 @@ async def get_scan_quota(
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_scan(
     client_id: UUID = Form(...), image: UploadFile = File(...),
+    condition_code: str | None = Form(None, max_length=50),
+    confidence: float | None = Form(None, ge=0, le=100),
+    model2_version: str | None = Form(None, max_length=50),
     current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db),
 ):
     user_id = current_user.id
     # The user lock also serializes matching client IDs across midnight.
     await session.execute(update(User).where(User.id == user_id).values(id=User.id, updated_at=User.updated_at))
     locked_user = await session.scalar(select(User).where(User.id == user_id).execution_options(populate_existing=True))
+    await attach_entitlement(session, locked_user)
     plan = effective_plan(locked_user)
     today = _wita_today()
     await _lock_daily_usage(session, user_id, today)
     existing = await session.scalar(select(Scan).where(
         Scan.user_id == user_id, Scan.client_id == client_id,
-    ))
+    ).options(selectinload(Scan.condition_class)))
     if existing:
         require_recovery_visibility(existing, locked_user)
         return serialize_scan(existing)
@@ -161,13 +200,36 @@ async def create_scan(
     extension = ALLOWED_CONTENT_TYPES.get(image.content_type)
     if extension is None:
         raise HTTPException(status_code=422, detail="IMAGE_NOT_VALID")
+    # Model 2 runs on the device; the server stores its verdict, it never infers.
+    condition = None
+    score: float | None = None
+    if condition_code:
+        condition = await session.scalar(select(ConditionClass).where(ConditionClass.code == condition_code))
+        if condition is None:
+            raise HTTPException(status_code=422, detail="INVALID_CONDITION_CODE")
+        if confidence is None:
+            raise HTTPException(status_code=422, detail="INVALID_CONFIDENCE")
+        score = confidence
+    scan_status = "pending"
+    result_status = "UNDETERMINED"
+    if condition is not None and score is not None:
+        # SRS 1.3.2: only a class at or above the threshold is a valid result.
+        if score >= 75:
+            scan_status = "healthy" if condition.code == "SEHAT" else "sick"
+            result_status = "CLASSIFIED"
+        else:
+            condition = None
     scan_id = uuid4()
     storage_dir = SCAN_STORAGE_DIR / str(current_user.id)
     storage_dir.mkdir(parents=True, exist_ok=True)
     image_path = storage_dir / f"{scan_id}.{extension}"
     scan = Scan(
         id=scan_id, client_id=client_id, user_id=current_user.id,
-        image_object_key=str(image_path), status="pending", scanned_at=datetime.now(timezone.utc),
+        image_path=str(image_path), status=scan_status, scanned_at=datetime.now(timezone.utc),
+        condition_class_id=condition.id if condition is not None else None,
+        confidence=round(score, 2) if condition is not None and score is not None else None,
+        result_status=result_status,
+        model2_version=model2_version,
     )
     session.add(scan)
     commit_started = False
@@ -175,6 +237,8 @@ async def create_scan(
         image_path.write_bytes(image_data)
         await session.flush()
         usage.scan_count += 1
+        if tree_id := scan.tree_id:
+            await _record_progress(session, tree_id, scan)
         commit_started = True
         await session.commit()
     except Exception:
@@ -191,7 +255,12 @@ async def create_scan(
                 logger.warning("Scan commit outcome unknown; preserving photo %s", image_path)
         raise
     await session.refresh(scan)
-    return serialize_scan(scan)
+    stored = await session.scalar(
+        select(Scan).where(Scan.id == scan_id).options(selectinload(Scan.condition_class))
+    )
+    if stored is None:
+        raise HTTPException(status_code=503, detail="SCAN_SAVE_UNCONFIRMED")
+    return serialize_scan(stored)
 
 
 @router.get("")
@@ -211,7 +280,7 @@ async def list_scans(
         raise HTTPException(status_code=422, detail="INVALID_DATE_RANGE") from None
     if (start_day is None) != (end_day is None) or (start_day and end_day and (start_day > end_day or start_day == date.min or end_day == date.max)):
         raise HTTPException(status_code=422, detail="INVALID_DATE_RANGE")
-    query = select(Scan).where(Scan.user_id == current_user.id)
+    query = select(Scan).where(Scan.user_id == current_user.id).options(selectinload(Scan.condition_class))
     if start_day and end_day:
         start = datetime.combine(start_day, time.min, WITA).astimezone(timezone.utc)
         end = datetime.combine(end_day + timedelta(days=1), time.min, WITA).astimezone(timezone.utc)
@@ -259,7 +328,7 @@ async def get_scan_by_client_id(
 ):
     scan = await session.scalar(select(Scan).where(
         Scan.client_id == client_id, Scan.user_id == current_user.id,
-    ))
+    ).options(selectinload(Scan.condition_class)))
     if scan is None:
         raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND", headers={"Cache-Control": "no-store"})
     require_recovery_visibility(scan, current_user)
@@ -272,7 +341,9 @@ async def get_scan(
     scan_id: UUID, current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
-    scan = await session.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == current_user.id))
+    scan = await session.scalar(select(Scan).where(
+        Scan.id == scan_id, Scan.user_id == current_user.id,
+    ).options(selectinload(Scan.condition_class)))
     if scan is None or not history_visible(scan, current_user):
         raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND")
     return serialize_scan(scan)
@@ -286,7 +357,7 @@ async def get_scan_photo(
     scan = await session.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == current_user.id))
     if scan is None or not history_visible(scan, current_user):
         raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND")
-    image_path = Path(scan.image_object_key)
+    image_path = Path(scan.image_path)
     if not image_path.is_file():
         raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND")
     from fastapi.responses import FileResponse
@@ -307,7 +378,7 @@ async def delete_scan(
     from app.models.entities import PhotoCleanupJob
     from app.services.photo_cleanup import process_cleanup_jobs
 
-    job = PhotoCleanupJob(user_id=scan.user_id, image_object_key=scan.image_object_key)
+    job = PhotoCleanupJob(user_id=scan.user_id, image_path=scan.image_path)
     session.add(job)
     await session.flush()
     job_id = job.id

@@ -35,7 +35,7 @@ async def concurrent_client(tmp_path, monkeypatch):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    user = User(id=uuid.uuid4(), name="Test", email=f"{uuid.uuid4()}@example.com", password_hash="unused", plan="free")
+    user = User(id=uuid.uuid4(), name="Test", email=f"{uuid.uuid4()}@example.com", password_hash="unused")
     async with sessions() as session:
         session.add(user)
         await session.commit()

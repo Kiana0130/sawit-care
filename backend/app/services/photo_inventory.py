@@ -88,8 +88,8 @@ async def _main(*, include_identifiers: bool = False) -> None:
 
     verify_worker_storage()
     async with AsyncSessionLocal() as session:
-        scan_keys = (await session.scalars(select(Scan.image_object_key))).all()
-        job_keys = (await session.scalars(select(PhotoCleanupJob.image_object_key))).all()
+        scan_keys = (await session.scalars(select(Scan.image_path))).all()
+        job_keys = (await session.scalars(select(PhotoCleanupJob.image_path))).all()
     result = inventory(SCAN_STORAGE_DIR, set(scan_keys) | set(job_keys))
     print(json.dumps(report(result, include_identifiers=include_identifiers)))
 

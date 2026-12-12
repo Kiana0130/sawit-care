@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.database import Base
-from app.models.entities import Payment, PaymentGrant, User
+from app.models.entities import Payment, Subscription, User
 
 
 @pytest.mark.asyncio
@@ -33,7 +33,7 @@ async def test_review_lists_only_unresolved_orders_with_bounded_cursor_and_no_mu
         assert second['resume_after'] is None
         async with sessions() as db:
             assert [(p.order_id, p.status) for p in (await db.scalars(select(Payment).order_by(Payment.order_id))).all()] == [('a', 'created'), ('b', 'checkout_uncertain'), ('c', 'pending'), ('d', 'settlement'), ('e', 'review_required')]
-            assert (await db.scalars(select(PaymentGrant))).all() == []
+            assert (await db.scalars(select(Subscription))).all() == []
     finally:
         await engine.dispose()
 

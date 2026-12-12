@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.api import payments
 from app.core.config import settings
 from app.models import User
-from app.models.entities import Payment, PaymentGrant
+from app.models.entities import Payment, Subscription
 from tests.test_payments import payment_client
 
 
@@ -44,4 +44,4 @@ async def test_terminal_success_conflict_is_durable_visible_and_blocks_replaceme
     async with sessions() as db:
         assert (await db.scalar(select(Payment))).status == 'review_required'
         assert (await db.scalar(select(User))).pro_expires_at is None
-        assert await db.scalar(select(PaymentGrant)) is None
+        assert await db.scalar(select(Subscription)) is None

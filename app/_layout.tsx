@@ -64,6 +64,7 @@ function RootLayoutNav() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="result" options={{ title: 'Hasil Deteksi' }} />
           <Stack.Screen name="help" options={{ title: 'Bantuan' }} />
+          <Stack.Screen name="photo-settings" options={{ title: 'Penyimpanan Foto' }} />
           <Stack.Screen name="payments" options={{ title: 'Pembayaran Sandbox' }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Informasi' }} />
         </Stack>

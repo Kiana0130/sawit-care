@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -15,10 +15,10 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(100))
     email: Mapped[str] = mapped_column(String(150), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")
-    pro_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    entitlement_baseline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Not in SDD: invalidates access tokens on logout, password change, and deletion.
     session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    # Runtime only, not a column: set by attach_entitlement() from unrevoked subscriptions.
+    pro_until = None
 
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     scans: Mapped[list["Scan"]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -26,6 +26,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class RefreshToken(UUIDPrimaryKeyMixin, Base):
+    # Not in SDD: refresh token storage for authentication.
     __tablename__ = "refresh_tokens"
 
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
@@ -36,17 +37,17 @@ class RefreshToken(UUIDPrimaryKeyMixin, Base):
     user: Mapped[User] = relationship(back_populates="refresh_tokens")
 
 
-class DiseaseClass(UUIDPrimaryKeyMixin, Base):
-    __tablename__ = "disease_classes"
+class ConditionClass(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "condition_classes"
 
-    model_label: Mapped[str] = mapped_column(String(100), unique=True)
-    name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    is_healthy: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    code: Mapped[str] = mapped_column(String(50), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    category: Mapped[str] = mapped_column(String(30))
     cause: Mapped[str | None] = mapped_column(Text, nullable=True)
     symptoms: Mapped[str | None] = mapped_column(Text, nullable=True)
     treatment: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    scans: Mapped[list["Scan"]] = relationship(back_populates="disease_class")
+    scans: Mapped[list["Scan"]] = relationship(back_populates="condition_class")
 
 
 class Tree(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -58,35 +59,55 @@ class Tree(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    latitude: Mapped[float] = mapped_column(Float, nullable=False)
-    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    # SDD: numeric(9,6). Reads must convert to float before JSON responses.
+    latitude: Mapped[float] = mapped_column(Numeric(9, 6), nullable=False)
+    longitude: Mapped[float] = mapped_column(Numeric(9, 6), nullable=False)
 
 
 class Scan(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "scans"
     __table_args__ = (UniqueConstraint("user_id", "client_id", name="uq_scans_user_client"),)
 
+    # Not in SDD: client-generated ID for idempotent retries.
     client_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     tree_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("trees.id", ondelete="SET NULL"), nullable=True, index=True)
-    disease_class_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("disease_classes.id", ondelete="SET NULL"), nullable=True
+    condition_class_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("condition_classes.id", ondelete="SET NULL"), nullable=True
     )
-    image_object_key: Mapped[str] = mapped_column(String(512))
-    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    image_path: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Not in SDD: pending/healthy/sick drives the history filters.
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending", nullable=False)
+    result_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
     confidence: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    model1_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    model2_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
     scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     user: Mapped[User] = relationship(back_populates="scans")
-    disease_class: Mapped[DiseaseClass | None] = relationship(back_populates="scans")
+    condition_class: Mapped[ConditionClass | None] = relationship(back_populates="scans")
+
+
+class ProgressRecord(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "progress_records"
+    __table_args__ = (
+        CheckConstraint("trend IN ('IMPROVING', 'STABLE', 'WORSENING')", name="ck_progress_trend"),
+    )
+
+    tree_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("trees.id", ondelete="CASCADE"), index=True)
+    previous_scan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("scans.id", ondelete="CASCADE"))
+    current_scan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("scans.id", ondelete="CASCADE"))
+    trend: Mapped[str] = mapped_column(String(30), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
 class PhotoCleanupJob(UUIDPrimaryKeyMixin, Base):
+    # Not in SDD: durable queue for deleting photos after account deletion.
     __tablename__ = "photo_cleanup_jobs"
 
     # Deliberately no foreign key: jobs must survive account deletion.
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    image_object_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    image_path: Mapped[str] = mapped_column(String(512), nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
 
@@ -100,22 +121,54 @@ class DailyScanUsage(Base):
     user: Mapped[User] = relationship(back_populates="daily_scan_usage")
 
 
+class SubscriptionPlan(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "subscription_plans"
+
+    name: Mapped[str] = mapped_column(String(50))
+    duration_days: Mapped[int] = mapped_column(Integer)
+    price: Mapped[int] = mapped_column(Integer)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+
 class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "payments"
     __table_args__ = (UniqueConstraint("user_id", "client_id", name="uq_payment_user_client"),)
+
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    plan_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("subscription_plans.id", ondelete="SET NULL"), nullable=True)
+    # Not in SDD: client-generated ID for idempotent checkout.
     client_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    order_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="created")
-    amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    order_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    gross_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    payment_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # SDD lists pending/settlement/deny/cancel/expire/failure. The code also uses
+    # created, checkout_uncertain, and review_required for checkout recovery.
+    transaction_status: Mapped[str] = mapped_column(String(24), nullable=False, default="created")
+    # Not in SDD: Snap redirect URL shown to the user until checkout completes.
     redirect_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    granted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class PaymentGrant(Base):
-    __tablename__ = "payment_grants"
-    payment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("payments.id", ondelete="CASCADE"), primary_key=True)
+class Subscription(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "subscriptions"
+
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    plan_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("subscription_plans.id", ondelete="SET NULL"), nullable=True)
+    payment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("payments.id", ondelete="CASCADE"), unique=True, nullable=False)
+    # SDD uses date. Timestamps are kept so the WITA day boundary (NFR-10) and the
+    # offline verification window (NFR-15) are computed on exact instants.
+    start_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    end_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Not in SDD: a refund or chargeback revokes the unconsumed part of the period.
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class UserDevice(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "user_devices"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_identifier: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

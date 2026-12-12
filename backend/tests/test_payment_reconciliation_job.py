@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.database import Base
 from app.models import User
-from app.models.entities import Payment, PaymentGrant
+from app.models.entities import Payment, Subscription
 
 
 @pytest.mark.asyncio
@@ -39,7 +39,7 @@ async def test_missed_notification_job_reconciles_all_pages_and_is_idempotent(tm
             assert result['checked'] == 2
             assert result['failed'] == 0
         async with sessions() as db:
-            assert len((await db.scalars(select(PaymentGrant))).all()) == 2
+            assert len((await db.scalars(select(Subscription))).all()) == 2
             assert all(p.status == 'settlement' for p in (await db.scalars(select(Payment))).all())
     finally:
         await engine.dispose()
@@ -172,7 +172,7 @@ async def test_job_refuses_unconfirmed_reversal_of_granted_payment(tmp_path, mon
         assert (await reconcile_all(sessions))["failed_orders"] == ["stale"]
         async with sessions() as db:
             assert (await db.scalar(select(Payment))).status == "settlement"
-            assert (await db.scalar(select(PaymentGrant))).revoked_at is None
+            assert (await db.scalar(select(Subscription))).revoked_at is None
     finally:
         await engine.dispose()
 

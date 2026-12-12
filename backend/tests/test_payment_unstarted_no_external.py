@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.api import payments
 from app.core.config import settings
 from app.models import User
-from app.models.entities import Payment, PaymentGrant
+from app.models.entities import Payment, Subscription
 from tests.test_payments import payment_client
 
 
@@ -34,7 +34,7 @@ async def test_unstarted_order_never_grants_on_provider_success(payment_client, 
         assert payment.status == 'review_required'
         client_id = str(payment.client_id)
         assert (await db.scalar(select(User))).pro_expires_at is None
-        assert await db.scalar(select(PaymentGrant)) is None
+        assert await db.scalar(select(Subscription)) is None
     assert (await client.post('/v1/payments', json={'client_id': client_id})).status_code == 409
     assert (await client.post('/v1/payments', json={'client_id': str(uuid.uuid4())})).status_code == 409
     assert (await client.get('/v1/payments/unstarted')).status_code == 409

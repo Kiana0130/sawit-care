@@ -15,7 +15,7 @@ async def test_old_history_is_hidden_but_preserved_and_reappears_for_active_pro(
     user, token = scan_user
     photo = tmp_path / 'old.jpg'
     photo.write_bytes(b'photo')
-    scan = Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, image_object_key=str(photo), status='pending', scanned_at=datetime.now(timezone.utc) - timedelta(days=8))
+    scan = Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, image_path=str(photo), status='pending', scanned_at=datetime.now(timezone.utc) - timedelta(days=8))
     async with SessionLocal() as session:
         session.add(scan)
         await session.commit()
@@ -45,7 +45,7 @@ async def test_old_history_is_hidden_but_preserved_and_reappears_for_active_pro(
 @pytest.mark.asyncio
 async def test_free_owner_may_delete_hidden_scan_but_other_account_may_not(scan_user, tmp_path):
     user, token = scan_user
-    scan = Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, image_object_key=str(tmp_path / 'missing.jpg'), status='pending', scanned_at=datetime.now(timezone.utc) - timedelta(days=8))
+    scan = Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, image_path=str(tmp_path / 'missing.jpg'), status='pending', scanned_at=datetime.now(timezone.utc) - timedelta(days=8))
     async with SessionLocal() as session:
         session.add(scan)
         await session.commit()

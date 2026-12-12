@@ -8,7 +8,13 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View
 import { showConfirm, showMessage, showPermissionDenied } from '@/lib/feedback';
 import { request } from '@/lib/api';
 import { attachScanToTree } from '@/lib/tree-rescan';
-import { ScanApiError, submitScan, getScanByClientId, type ScanPhotoSource } from '@/lib/scan-api';
+import { ScanApiError, getScanByClientId, type ScanPhotoSource, type ScanClassification } from '@/lib/scan-api';
+import { classifyCondition, topCondition, MODEL2_VERSION } from '@/lib/classify-model';
+import { insertScan, getScan, incrementLocalUsage, localUsage } from '@/lib/local-scan-db';
+import { saveLocalPhoto } from '@/lib/scan-photo-store';
+import { syncScan } from '@/lib/scan-sync';
+import { remainingQuota } from '@/lib/local-scan-core';
+import { loadPhotoRetention } from '@/lib/photo-retention';
 
 import { pendingScans } from '@/lib/pending-scan-storage';
 import { useAuth } from '@/providers/auth-provider';
@@ -18,7 +24,7 @@ const PRIMARY = '#1B5E20';
 export default function ScanScreen({ treeId, referencePhoto, referenceState, onRetryReference }: { treeId?: string; referencePhoto?: ScanPhotoSource | null; referenceState?: string; onRetryReference?: () => void } = {}) {
   const [image, setImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [loading, setLoading] = useState(false);
-  const { user, tokenGeneration } = useAuth();
+  const { user, tokenGeneration, offline } = useAuth();
   const account = user?.id ?? '';
   const currentAccount = useRef(account);
   const currentSession = useRef(tokenGeneration);
@@ -119,22 +125,73 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
     }
     setLoading(true);
     try {
-      const quota = await import('@/lib/scan-api').then((module) => module.getScanQuota(tokenGeneration));
-      if (quota.remaining === 0) {
+      // Quota: server while online, local ledger while offline (FR-13, FR-14).
+      let remaining: number | null = null;
+      if (!offline) {
+        try {
+          remaining = (await import('@/lib/scan-api').then((module) => module.getScanQuota(tokenGeneration))).remaining;
+        } catch {
+          remaining = null;
+        }
+      }
+      if (remaining === null) {
+        const local = await localUsage(account);
+        remaining = remainingQuota(local.scanCount, user?.plan === 'pro');
+      }
+      if (remaining !== null && remaining <= 0) {
         showMessage('Kuota habis', 'Kuota scan harian Anda sudah digunakan. Coba lagi besok pukul 00.00 WITA.');
         return;
       }
       if (currentAccount.current !== account) return;
-      const clientId = randomUUID();
-      const saved = await pendingScans.upload(account, clientId, () => submitScan(image.uri, clientId, async () => {
-        if (currentAccount.current !== account) throw new Error('Account changed');
-      }, tokenGeneration), error => error instanceof ScanApiError && error.code !== 'SESSION_CHANGED' && error.code !== 'HISTORY_UPGRADE_REQUIRED' && (error.code === 'IMAGE_QUALITY' || (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429)), treeId, async (targetTree, scanId) => {
-        if (currentAccount.current !== account) throw new Error('Account changed');
-        await attachScanToTree((path, init) => request(path, init, tokenGeneration), targetTree, scanId);
-        if (currentAccount.current !== account) throw new Error('Account changed');
-      });
+      // Model 2 runs on the device (SRS 1.3.1). Model 1 is not available yet, so
+      // every photo is treated as an oil-palm leaf per the current product decision.
+      let classification: ScanClassification | undefined;
+      try {
+        const scores = await classifyCondition(image.uri);
+        const top = topCondition(scores);
+        classification = { conditionCode: top.condition, confidence: top.confidence, model2Version: MODEL2_VERSION };
+      } catch {
+        // A missing model or an unreadable image must not block saving the photo.
+        classification = undefined;
+      }
       if (currentAccount.current !== account) return;
-      router.push({ pathname: '/scan-detail', params: { id: saved.id, ...(treeId ? { treeId } : {}) } });
+
+      // Save locally first, then sync (SDD 3.2 offline-first).
+      const clientId = randomUUID();
+      const photoUri = await saveLocalPhoto(image.uri);
+      const policy = await loadPhotoRetention(account).catch(() => null);
+      await insertScan({
+        id: clientId,
+        userId: account,
+        treeId: treeId ?? null,
+        conditionCode: classification?.conditionCode ?? null,
+        resultStatus: classification ? 'CLASSIFIED' : 'UNDETERMINED',
+        confidence: classification?.confidence ?? null,
+        model2Version: classification?.model2Version ?? null,
+        scannedAt: new Date().toISOString(),
+        photoLocalUri: photoUri,
+        retentionPolicy: policy,
+      });
+      await incrementLocalUsage(account);
+
+      if (!offline) {
+        const stored = await getScan(account, clientId);
+        const item = stored ? await syncScan(stored, tokenGeneration) : null;
+        if (item) {
+          if (currentAccount.current !== account) return;
+          if (treeId) {
+            try {
+              await attachScanToTree((path, init) => request(path, init, tokenGeneration), treeId, item.id);
+            } catch {
+              showMessage('Scan tersimpan', 'Hasil sudah tersimpan, tetapi belum terhubung ke pohon. Hubungkan dari halaman detail.');
+            }
+          }
+          router.push({ pathname: '/scan-detail', params: { id: item.id, ...(treeId ? { treeId } : {}) } });
+          return;
+        }
+      }
+      showMessage('Tersimpan di perangkat', 'Hasil pemeriksaan sudah disimpan dan akan disinkronkan otomatis saat koneksi tersedia. Lihat statusnya di Riwayat.');
+      router.push('/(tabs)/history');
     } catch (cause) {
       if (currentAccount.current !== account) return;
       try {
@@ -150,7 +207,7 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
   };
 
   if (loading) {
-    return <View style={styles.loadingContainer}><ActivityIndicator size="large" color={PRIMARY} /><Text style={styles.loadingText}>Menyimpan foto...</Text><Text style={styles.loadingSubtext}>Belum ada model AI; foto akan disimpan sebagai menunggu hasil.</Text></View>;
+    return <View style={styles.loadingContainer}><ActivityIndicator size="large" color={PRIMARY} /><Text style={styles.loadingText}>Menganalisis foto...</Text><Text style={styles.loadingSubtext}>Klasifikasi berjalan di perangkat, lalu hasil disimpan.</Text></View>;
   }
 
   const submitDisabled = !account || readyAccount !== account || !!pending || storageError;
@@ -178,8 +235,8 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
       </View>
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: !image || !account || experimentLoading }} disabled={!image || !account || experimentLoading} style={[styles.buttonSecondary, (!image || !account || experimentLoading) && styles.buttonDisabled]} onPress={testModel}><Text style={styles.buttonSecondaryText}>{experimentLoading ? 'Menguji model...' : 'Uji model eksperimental (opsional)'}</Text></Pressable>
       {experiment && image?.uri === experiment.uri && tokenGeneration === experiment.generation && <View style={styles.pendingCard}><Text style={styles.pendingNotice}>Skor mentah eksperimen — tidak andal, bukan probabilitas terkalibrasi dan bukan diagnosis. Jangan gunakan untuk keputusan atau perawatan. Hasil tidak tersimpan.</Text>{Object.entries(experiment.scores).map(([name, score]) => <Text key={name}>{name}: {score.toFixed(6)}</Text>)}</View>}
-      <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitDisabled }} style={({ pressed }) => [styles.buttonPrimary, submitDisabled && styles.buttonDisabled, pressed && !submitDisabled && styles.pressed]} onPress={submit} disabled={submitDisabled}><SymbolView name={{ ios: 'square.and.arrow.up', android: 'upload', web: 'upload' }} tintColor="#FFFFFF" size={19} /><Text style={styles.buttonPrimaryText}>Simpan Foto Scan</Text></Pressable>
-      <Text style={styles.prototypeNote}>Foto tersimpan sebagai menunggu model AI. Ini bukan hasil diagnosis.</Text>
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitDisabled }} style={({ pressed }) => [styles.buttonPrimary, submitDisabled && styles.buttonDisabled, pressed && !submitDisabled && styles.pressed]} onPress={submit} disabled={submitDisabled}><SymbolView name={{ ios: 'square.and.arrow.up', android: 'upload', web: 'upload' }} tintColor="#FFFFFF" size={19} /><Text style={styles.buttonPrimaryText}>Analisis & Simpan</Text></Pressable>
+      <Text style={styles.prototypeNote}>Model klasifikasi berjalan di perangkat. Hasil dan tingkat keyakinan ditampilkan di halaman hasil; di bawah 75% hasil dinyatakan belum dapat ditentukan.</Text>
     </ScrollView>
   );
 }

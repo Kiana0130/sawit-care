@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { bindSessionIdentity, changePassword as apiChangePassword, clearSessionIdentity, clearSessionTokens, getSessionGeneration, deleteAccount as apiDeleteAccount, getProfile, login as apiLogin, logout as apiLogout, register as apiRegister, updateProfile as apiUpdateProfile, User } from '@/lib/api';
 import { getAccessToken, isLogoutMarked } from '@/lib/auth-storage';
 import { readCache } from '@/lib/offline-storage';
+import { saveEntitlement, offlinePlan } from '@/lib/entitlement-cache';
 
 import { setServerAuthorized, subscribeServerAuthorization } from '@/lib/network-authorization';
 
@@ -56,6 +57,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
         if (generation !== session.generation) return;
         await identityMutation(generation, async () => { await bindSessionIdentity(tokenGeneration, profile); });
         if (generation !== session.generation) return;
+        // Remember the server-verified entitlement for offline use (FR-18).
+        await saveEntitlement(profile.id, profile.plan, profile.subscription_end_date);
         setServerAuthorized(true);
         setOffline(false);
         setTokenGeneration(tokenGeneration);
@@ -73,6 +76,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
         setOffline(true);
         // Keep only an already authenticated in-memory session. Cold-start
         // restoration from persisted identity remains disabled.
+        // PRO offline requires a server verification at most seven days old (NFR-15).
+        setUser(current => {
+          if (!current || current.plan !== 'pro') return current;
+          void offlinePlan(current.id).then(plan => {
+            if (plan !== 'pro') setUser(latest => latest && latest.id === current.id ? { ...latest, plan: 'free', subscription_end_date: null } : latest);
+          });
+          return current;
+        });
 
       } else {
         setUser(null);

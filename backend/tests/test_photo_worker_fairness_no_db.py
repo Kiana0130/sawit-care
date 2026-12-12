@@ -16,11 +16,11 @@ async def test_scheduled_batch_makes_progress_on_retries_with_new_jobs(tmp_path,
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     retry_id = uuid.uuid4()
     async with sessions() as session:
-        session.add(PhotoCleanupJob(id=retry_id, user_id=uuid.uuid4(), image_object_key='retry', attempts=5))
-        session.add_all(PhotoCleanupJob(id=uuid.uuid4(), user_id=uuid.uuid4(), image_object_key='new', attempts=0) for _ in range(100))
+        session.add(PhotoCleanupJob(id=retry_id, user_id=uuid.uuid4(), image_path='retry', attempts=5))
+        session.add_all(PhotoCleanupJob(id=uuid.uuid4(), user_id=uuid.uuid4(), image_path='new', attempts=0) for _ in range(100))
         await session.commit()
     processed = []
-    monkeypatch.setattr(photo_cleanup, '_unlink_job', lambda job: processed.append(job.image_object_key))
+    monkeypatch.setattr(photo_cleanup, '_unlink_job', lambda job: processed.append(job.image_path))
     async with sessions() as session:
         await photo_cleanup.process_cleanup_jobs(session)
     assert 'retry' in processed
@@ -39,13 +39,13 @@ async def test_failed_retries_do_not_block_new_jobs(tmp_path, monkeypatch):
         await conn.run_sync(lambda sync: PhotoCleanupJob.__table__.create(sync))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions() as session:
-        session.add_all(PhotoCleanupJob(id=uuid.uuid4(), user_id=uuid.uuid4(), image_object_key='retry', attempts=1) for _ in range(100))
-        session.add(PhotoCleanupJob(id=uuid.uuid4(), user_id=uuid.uuid4(), image_object_key='new', attempts=0))
+        session.add_all(PhotoCleanupJob(id=uuid.uuid4(), user_id=uuid.uuid4(), image_path='retry', attempts=1) for _ in range(100))
+        session.add(PhotoCleanupJob(id=uuid.uuid4(), user_id=uuid.uuid4(), image_path='new', attempts=0))
         await session.commit()
     processed = []
     def unlink(job):
-        processed.append(job.image_object_key)
-        if job.image_object_key == 'retry':
+        processed.append(job.image_path)
+        if job.image_path == 'retry':
             raise OSError('unavailable')
     monkeypatch.setattr(photo_cleanup, '_unlink_job', unlink)
     async with sessions() as session:

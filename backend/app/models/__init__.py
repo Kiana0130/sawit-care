@@ -1,3 +1,23 @@
-from app.models.entities import DailyScanUsage, DiseaseClass, RefreshToken, Scan, Tree, User
+from app.models.entities import (
+    ConditionClass,
+    DailyScanUsage,
+    RefreshToken,
+    Scan,
+    Subscription,
+    SubscriptionPlan,
+    Tree,
+    User,
+    UserDevice,
+)
 
-__all__ = ["DailyScanUsage", "DiseaseClass", "RefreshToken", "Scan", "Tree", "User"]
+__all__ = [
+    "ConditionClass",
+    "DailyScanUsage",
+    "RefreshToken",
+    "Scan",
+    "Subscription",
+    "SubscriptionPlan",
+    "Tree",
+    "User",
+    "UserDevice",
+]

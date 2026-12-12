@@ -13,8 +13,8 @@ from app.models.entities import Payment
 async def review_orders(sessions, limit=100, after=None):
     if not 1 <= limit <= 1000:
         raise ValueError('limit must be between 1 and 1000')
-    query = (select(Payment.order_id, Payment.status, Payment.created_at)
-             .where(Payment.status.in_(('created', 'checkout_uncertain', 'pending', 'review_required')))
+    query = (select(Payment.order_id, Payment.transaction_status.label('status'), Payment.created_at)
+             .where(Payment.transaction_status.in_(('created', 'checkout_uncertain', 'pending', 'review_required')))
              .order_by(Payment.order_id).limit(limit + 1))
     if after is not None:
         query = query.where(Payment.order_id > after)

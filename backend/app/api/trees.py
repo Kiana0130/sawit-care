@@ -9,12 +9,14 @@ from typing import Annotated, Literal
 from uuid import UUID
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import effective_plan, get_current_user
 from app.api.scans import serialize_scan
 from app.core.database import get_db
 from app.models import Scan, Tree, User
+from app.models.entities import ProgressRecord
 
 router = APIRouter(prefix='/trees', tags=['trees'])
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -37,7 +39,7 @@ def require_pro(user: User = Depends(get_current_user)) -> User:
 
 
 def serialize(tree: Tree) -> dict:
-    return {'id': str(tree.id), 'name': tree.name, 'latitude': tree.latitude, 'longitude': tree.longitude}
+    return {'id': str(tree.id), 'name': tree.name, 'latitude': float(tree.latitude), 'longitude': float(tree.longitude)}
 
 
 @router.post('', status_code=201)
@@ -97,7 +99,7 @@ async def tree_timeline(tree_id: UUID, page: int = Query(1, ge=1), page_size: in
                         cursor: str | None = Query(None, min_length=1, max_length=512),
                         user: User = Depends(require_pro), session: AsyncSession = Depends(get_db)):
     await owned_tree(tree_id, user, session)
-    query = select(Scan).where(Scan.tree_id == tree_id, Scan.user_id == user.id)
+    query = select(Scan).where(Scan.tree_id == tree_id, Scan.user_id == user.id).options(selectinload(Scan.condition_class))
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     if cursor is not None:
         try:
@@ -121,6 +123,26 @@ async def tree_timeline(tree_id: UUID, page: int = Query(1, ge=1), page_size: in
         payload = json.dumps([str(tree_id), order, last.scanned_at.isoformat(), str(last.id)], separators=(',', ':'))
         next_cursor = base64.urlsafe_b64encode(payload.encode()).decode().rstrip('=')
     return {'items': [serialize_scan(scan) for scan in scans], 'page': page, 'page_size': page_size, 'total': total, 'has_more': has_more, 'next_cursor': next_cursor}
+
+
+@router.get('/{tree_id}/progress')
+async def tree_progress(tree_id: UUID, user: User = Depends(require_pro), session: AsyncSession = Depends(get_db)):
+    """Trend history for one tree (FR-24). Newest first."""
+    await owned_tree(tree_id, user, session)
+    rows = (await session.scalars(
+        select(ProgressRecord).where(ProgressRecord.tree_id == tree_id)
+        .order_by(ProgressRecord.created_at.desc()).limit(100)
+    )).all()
+    return {'items': [
+        {
+            'id': str(row.id),
+            'previous_scan_id': str(row.previous_scan_id),
+            'current_scan_id': str(row.current_scan_id),
+            'trend': row.trend,
+            'created_at': row.created_at.isoformat(),
+        }
+        for row in rows
+    ]}
 
 
 @router.patch('/{tree_id}')

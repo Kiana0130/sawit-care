@@ -1,11 +1,11 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import ensure_unique_email, get_current_user, password_matches, refresh_expiry, user_response
+from app.api.dependencies import attach_entitlement, ensure_unique_email, get_current_user, password_matches, refresh_expiry, user_response
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.email_conflict import is_email_conflict
@@ -18,9 +18,47 @@ from app.core.security import (
     password_needs_rehash,
 )
 from app.models import RefreshToken, User
+from app.models.entities import UserDevice
 from app.schemas.auth import AuthResponse, LoginRequest, RefreshRequest, TokenResponse, RegisterRequest, UserResponse
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+async def _bind_device(db: AsyncSession, user: User, device_id: str) -> bool:
+    """Mark this device active and every other device inactive (FR-32).
+
+    Returns True when another device was active, meaning the caller must revoke
+    that device's sessions.
+    """
+    now = datetime.now(timezone.utc)
+    others_active = await db.scalar(
+        select(UserDevice.id).where(
+            UserDevice.user_id == user.id,
+            UserDevice.device_identifier != device_id,
+            UserDevice.is_active.is_(True),
+        ).limit(1)
+    )
+    await db.execute(update(UserDevice).where(
+        UserDevice.user_id == user.id, UserDevice.device_identifier != device_id,
+    ).values(is_active=False))
+    existing = await db.scalar(select(UserDevice).where(
+        UserDevice.user_id == user.id, UserDevice.device_identifier == device_id,
+    ))
+    if existing is None:
+        db.add(UserDevice(user_id=user.id, device_identifier=device_id, is_active=True,
+                          registered_at=now, last_active_at=now))
+    else:
+        existing.is_active = True
+        existing.last_active_at = now
+    return others_active is not None
+
+
+async def _revoke_sessions(db: AsyncSession, user: User) -> None:
+    """Invalidate every existing token for the account (used when the device changes)."""
+    user.session_version += 1
+    await db.execute(update(RefreshToken).where(
+        RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None),
+    ).values(revoked_at=datetime.now(timezone.utc)))
 
 
 def make_tokens(user: User, raw_refresh: str) -> TokenResponse:
@@ -46,7 +84,7 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
     existing_user = await db.scalar(select(User).where(User.email == payload.email))
     ensure_unique_email(existing_user)
 
-    user = User(name=payload.name, email=payload.email, password_hash=hash_password(payload.password), plan="free")
+    user = User(name=payload.name, email=payload.email, password_hash=hash_password(payload.password))
     db.add(user)
     try:
         await db.flush()
@@ -56,6 +94,8 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
             raise HTTPException(status_code=409, detail="EMAIL_ALREADY_EXISTS") from exc
         raise
     raw_refresh = await persist_refresh_token(db, user)
+    if payload.device_id:
+        await _bind_device(db, user, payload.device_id)
     await db.commit()
     return auth_response(user, raw_refresh)
 
@@ -67,6 +107,11 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> Au
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="INVALID_CREDENTIALS")
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
+    await attach_entitlement(db, user)
+    # One active device per account (FR-32): signing in elsewhere revokes the
+    # previous device's tokens and invalidates its access tokens.
+    if payload.device_id and await _bind_device(db, user, payload.device_id):
+        await _revoke_sessions(db, user)
 
     raw_refresh = await persist_refresh_token(db, user)
     await db.commit()

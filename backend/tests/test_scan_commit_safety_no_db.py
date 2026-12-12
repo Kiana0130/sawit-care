@@ -21,7 +21,7 @@ async def isolated_db(tmp_path, monkeypatch):
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
-    user = User(id=uuid4(), name="Test", email=f"{uuid4()}@example.com", password_hash="unused", plan="free")
+    user = User(id=uuid4(), name="Test", email=f"{uuid4()}@example.com", password_hash="unused")
     async with factory() as session:
         session.add(user)
         await session.commit()
@@ -54,7 +54,7 @@ async def test_commit_succeeds_but_acknowledgement_fails_preserves_referenced_ph
         row = await check.scalar(select(Scan).where(Scan.client_id == client_id))
         assert row is not None
         from pathlib import Path
-        assert Path(row.image_object_key).is_file()
+        assert Path(row.image_path).is_file()
         usage = await check.get(DailyScanUsage, (user.id, scans._wita_today()))
         assert usage.scan_count == 1
 

@@ -45,7 +45,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="map"
         options={{
-          title: 'Pohon PRO',
+          title: 'Peta',
           tabBarIcon: ({ color }) => <SymbolView name={{ ios: 'lock.fill', android: 'lock', web: 'lock' }} tintColor={color} size={19} />,
           tabBarButton: ({ children, onPress, accessibilityLabel, accessibilityState, testID }) => (
             <Pressable

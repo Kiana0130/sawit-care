@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 def _unlink_job(job: PhotoCleanupJob) -> None:
     root = scans.SCAN_STORAGE_DIR.absolute()
     expected = root / str(job.user_id)
-    path = Path(job.image_object_key).absolute()
+    path = Path(job.image_path).absolute()
     # Compare lexically; never follow a user directory symlink, even if it is
     # swapped between validation and deletion. The opened directory descriptor
     # anchors the unlink operation to the verified directory.

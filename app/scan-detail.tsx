@@ -20,6 +20,11 @@ import { ScanApiError, getScanDetail, getScanPhoto, releaseScanPhoto, type ScanP
 
 const PRIMARY = '#1B5E20';
 
+function resultLabel(item: { status: string; disease: string | null; confidence: number | null }) {
+  if (item.disease && item.confidence !== null) return `${item.disease} · ${item.confidence.toFixed(1)}%`;
+  return 'Belum Dapat Ditentukan';
+}
+
 export default function ScanDetailScreen() {
   const { id, treeId: suggestedTreeId, linkFailed, cacheResource, cacheOnly } = useLocalSearchParams<{ id?: string; treeId?: string; linkFailed?: string; cacheResource?: string; cacheOnly?: string }>();
   const [item, setItem] = useState<Awaited<ReturnType<typeof getScanDetail>> | null>(null);
@@ -164,14 +169,16 @@ export default function ScanDetailScreen() {
     <Text style={styles.body}>Mode offline: hanya baca. Foto tidak disimpan dan tidak tersedia tanpa koneksi.</Text>
     {cachedAt ? <Text style={styles.meta}>{`Data tersimpan ${cacheTimeWita(cachedAt)}`}</Text> : null}
     <Text style={styles.meta}>Disimpan {date} WITA</Text>
-    <Text style={styles.body}>{item.status === 'pending' ? 'Menunggu model AI' : item.status === 'healthy' ? 'Sehat' : 'Terdeteksi sakit'}</Text>
+    <Text style={styles.body}>{resultLabel(item)}</Text>
     <Text style={styles.body}>{item.tree_id ? 'Scan terhubung ke pohon; detail lokasi tidak tersedia offline.' : 'Scan belum terhubung ke pohon.'}</Text>
   </ScrollView>;
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       {photo ? <Image source={photo} style={styles.photo} resizeMode="cover" /> : <View style={styles.photoPlaceholder}><SymbolView name={{ ios: 'leaf', android: 'eco', web: 'eco' }} tintColor="#9E9E9E" size={50} /><Text style={styles.text}>Foto tidak tersedia</Text></View>}
-      <View style={styles.pending}><SymbolView name={{ ios: 'clock', android: 'schedule', web: 'schedule' }} tintColor="#8D6E00" size={24} /><Text style={styles.pendingTitle}>Menunggu model AI</Text></View>
-      <Text style={styles.body}>Foto dan waktu scan sudah tersimpan. Model AI belum tersedia, jadi belum ada diagnosis, nama penyakit, atau tingkat keyakinan.</Text>
+      <View style={styles.pending}><SymbolView name={{ ios: 'leaf', android: 'eco', web: 'eco' }} tintColor={PRIMARY} size={24} /><Text style={styles.pendingTitle}>{resultLabel(item)}</Text></View>
+      {item.disease ? <Text style={styles.body}>{`Kategori: ${item.category ?? 'tidak diketahui'}. Keyakinan model ${item.confidence?.toFixed(1) ?? '—'}%.`}</Text> : <Text style={styles.body}>Tingkat keyakinan model di bawah 75% atau model tidak tersedia, sehingga hasil belum dapat dipastikan. Ambil foto ulang dengan pencahayaan lebih baik atau konsultasikan dengan tenaga ahli.</Text>}
+      {item.treatment ? <Text style={styles.body}>{`Saran tindak lanjut: ${item.treatment}`}</Text> : null}
+      <Text style={styles.body}>Hasil ini hanya menggambarkan bagian daun yang difoto, bukan diagnosis seluruh pohon.</Text>
       <Text style={styles.meta}>Disimpan {date} WITA</Text>
       <Text style={styles.title}>Lokasi pohon</Text>
       {item.tree_id ? user?.plan !== 'pro' ? <Text style={styles.body}>Detail lokasi tersedia untuk pengguna PRO.</Text> : <>

@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_user, password_matches, user_response
+from app.api.dependencies import attach_entitlement, get_current_user, password_matches, user_response
 from app.core.database import get_db
 from app.core.email_conflict import is_email_conflict
 from app.core.rate_limit import limit_account_requests
@@ -37,6 +37,7 @@ async def update_profile(
     if locked_user is None or locked_user.session_version != previous_version:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="UNAUTHENTICATED")
     user = locked_user
+    await attach_entitlement(db, user)
     # No email ownership verification flow exists yet; do not change login identity.
     if payload.email is not None and payload.email != user.email:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="EMAIL_CHANGE_REQUIRES_VERIFICATION")
@@ -88,8 +89,8 @@ async def delete_account(
     if not password_matches(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="CURRENT_PASSWORD_INVALID")
     user_id = user.id
-    keys = list((await db.scalars(select(Scan.image_object_key).where(Scan.user_id == user_id))).all())
-    jobs = [PhotoCleanupJob(user_id=user_id, image_object_key=key) for key in keys]
+    keys = list((await db.scalars(select(Scan.image_path).where(Scan.user_id == user_id))).all())
+    jobs = [PhotoCleanupJob(user_id=user_id, image_path=key) for key in keys]
     db.add_all(jobs)
     await db.flush()
     job_ids = [job.id for job in jobs]

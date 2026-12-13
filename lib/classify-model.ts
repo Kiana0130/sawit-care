@@ -1,3 +1,4 @@
+import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { decode } from 'jpeg-js';
@@ -62,13 +63,34 @@ async function runtime(): Promise<TfliteModule> {
   return tflite;
 }
 
+/**
+ * Turn a bundled asset into a `file://` URL the native loader accepts.
+ *
+ * Passing `require(...)` straight to `loadTensorflowModel` breaks in release
+ * builds: the library calls `Image.resolveAssetSource(id).uri`, which on Android
+ * is a bare asset name like `assets_modelsmodel2` with no protocol, so its
+ * internal `new URL(...)` throws `MalformedURLException: no protocol`.
+ * `expo-asset` copies the bundled file to the app's cache and yields a real path.
+ */
+async function modelUrl(moduleId: number): Promise<string> {
+  const asset = Asset.fromModule(moduleId);
+  if (!asset.downloaded) await asset.downloadAsync();
+  const uri = asset.localUri ?? asset.uri;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(uri)) {
+    throw new Error(`Path model tidak valid (${uri}). Build ulang aplikasi.`);
+  }
+  return uri;
+}
+
 async function loadModel(): Promise<TfliteModel> {
-  modelPromise ??= runtime().then(module => module.loadTensorflowModel(require('../assets/models-model2.tflite'), []));
+  modelPromise ??= runtime().then(async module =>
+    module.loadTensorflowModel({ url: await modelUrl(require('../assets/models-model2.tflite')) }, []));
   return modelPromise;
 }
 
 async function loadValidationModel(): Promise<TfliteModel> {
-  validationModelPromise ??= runtime().then(module => module.loadTensorflowModel(require('../assets/models-model1.tflite'), []));
+  validationModelPromise ??= runtime().then(async module =>
+    module.loadTensorflowModel({ url: await modelUrl(require('../assets/models-model1.tflite')) }, []));
   return validationModelPromise;
 }
 

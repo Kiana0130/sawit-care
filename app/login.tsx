@@ -70,7 +70,9 @@ export default function LoginScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    // Expo apps are edge-to-edge on Android, so the window no longer resizes for
+    // the keyboard; without a behavior the lower fields stay hidden under it.
+    <KeyboardAvoidingView style={styles.screen} behavior="padding">
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"

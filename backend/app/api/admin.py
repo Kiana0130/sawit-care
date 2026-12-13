@@ -23,6 +23,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import entitlement_end
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.email import verification_link
 from app.models import Payment, Scan, Subscription, User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -144,6 +145,39 @@ async def verify_user_email(
         user.email_verified_at = _now()
         await db.commit()
     return {"user": await _serialize_user(db, user), "verified": True}
+
+
+@router.post("/users/{user_id}/verification-link")
+async def create_verification_link(
+    user_id: uuid.UUID,
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Issue a fresh confirmation token and return the link itself.
+
+    Needed when the mail provider refuses delivery (quota, rejected sender):
+    the account exists but can never be confirmed, because login is blocked
+    until the address is verified. The operator can then send the link by
+    WhatsApp or any other channel the user actually reads.
+    """
+    # Imported here to avoid a circular import between admin and auth routers.
+    from app.api.auth import issue_verification
+
+    user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is None:
+        raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND")
+    if user.email_verified_at is not None:
+        return {"already_verified": True, "email": user.email, "link": None, "email_sent": False}
+
+    sent, raw_token = await issue_verification(db, user)
+    await db.commit()
+    return {
+        "already_verified": False,
+        "email": user.email,
+        "link": verification_link(raw_token),
+        # False means the mail server refused it, so the link must be shared manually.
+        "email_sent": sent,
+    }
 
 
 @router.post("/users/{user_id}/revoke")
@@ -304,7 +338,8 @@ async function loadUsers(){
       <td>
         <button class="ghost" onclick="grant('${u.id}')">Beri PRO</button>
         ${u.plan === 'pro' ? `<button class="danger" onclick="revoke('${u.id}')">Cabut</button>` : ''}
-        ${u.email_verified ? '' : `<button class="ghost" onclick="verifyEmail('${u.id}')">Verifikasi email</button>`}
+        ${u.email_verified ? '' : `<button class="ghost" onclick="verifyEmail('${u.id}')">Verifikasi email</button>
+        <button class="ghost" onclick="linkVerification('${u.id}')">Buat tautan</button>`}
       </td></tr>`).join('') : '<tr><td colspan="6" class="muted">Tidak ada akun.</td></tr>';
   }catch(e){ tbody.innerHTML = `<tr><td colspan="6" class="warn">${esc(e.message)}</td></tr>`; }
 }
@@ -325,6 +360,17 @@ async function verifyEmail(id){
   if(!confirm('Tandai email akun ini sebagai sudah terverifikasi? Pakai hanya kalau pengiriman email gagal dan pemilik akun sudah Anda kenali.')) return;
   try{ await api(`/v1/admin/users/${id}/verify-email`, {method:'POST'}); loadUsers(); }
   catch(e){ alert(e.message); }
+}
+async function linkVerification(id){
+  try{
+    const r = await api(`/v1/admin/users/${id}/verification-link`, {method:'POST'});
+    if(r.already_verified){ alert('Email akun ini sudah terverifikasi.'); return; }
+    const note = r.email_sent
+      ? 'Email berhasil dikirim ke ' + r.email + '. Kalau tidak masuk, kirim tautan ini manual:'
+      : 'Server email menolak pengiriman. Kirim tautan ini ke ' + r.email + ' lewat WhatsApp atau kanal lain:';
+    prompt(note, r.link);
+    loadUsers();
+  }catch(e){ alert(e.message); }
 }
 async function loadScans(){
   const tbody = $('scans');

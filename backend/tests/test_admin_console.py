@@ -58,6 +58,21 @@ async def make_user(factory) -> User:
         return user
 
 
+async def make_user_unverified(factory) -> User:
+    async with factory() as session:
+        user = User(name="Pending", email=f"p-{uuid.uuid4()}@example.com",
+                    password_hash=hash_password("Strong-password-123!"),
+                    email_verified_at=None)
+        session.add(user)
+        await session.commit()
+        return user
+
+
+async def _refuse_delivery(*_args, **_kwargs) -> bool:
+    """Stand-in for a mail provider that rejects the message (quota, sender)."""
+    return False
+
+
 AUTH = {"X-Admin-Token": TOKEN}
 
 
@@ -174,6 +189,45 @@ async def test_console_script_parses(ctx):
         path = handle.name
     result = subprocess.run(["node", "--check", path], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.asyncio
+async def test_verification_link_is_returned_for_manual_delivery(ctx, monkeypatch):
+    """When the mail provider refuses delivery, the operator must still be able
+    to confirm an account: login is blocked until the address is verified, so a
+    user whose email never arrived is otherwise stranded forever.
+    """
+    from app.api import auth as auth_module
+
+    client, factory = ctx
+    user = await make_user_unverified(factory)
+    monkeypatch.setattr(auth_module, "send_verification_email", _refuse_delivery)
+
+    response = await client.post(f"/v1/admin/users/{user.id}/verification-link", headers=AUTH)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["email_sent"] is False
+    assert body["link"] and "token=" in body["link"]
+    assert body["email"] == user.email
+
+
+@pytest.mark.asyncio
+async def test_verification_link_returns_nothing_when_already_verified(ctx):
+    client, factory = ctx
+    user = await make_user(factory)
+    body = (await client.post(f"/v1/admin/users/{user.id}/verification-link", headers=AUTH)).json()
+    assert body["already_verified"] is True
+    assert body["link"] is None
+
+
+@pytest.mark.asyncio
+async def test_verification_link_requires_the_admin_token(ctx, monkeypatch):
+    from app.api import auth as auth_module
+
+    client, factory = ctx
+    user = await make_user_unverified(factory)
+    monkeypatch.setattr(auth_module, "send_verification_email", _refuse_delivery)
+    assert (await client.post(f"/v1/admin/users/{user.id}/verification-link")).status_code == 401
 
 
 @pytest.mark.asyncio

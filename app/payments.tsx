@@ -1,3 +1,4 @@
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -27,6 +28,9 @@ export default function UpgradeScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const hasUncertainCheckout = items.some(item => ['checkout_uncertain', 'pending', 'created'].includes(item.status));
+  // An unfinished transaction that still has a checkout URL can simply be resumed,
+  // instead of blocking the user with "there is an unfinished transaction".
+  const resumable = items.find(item => ['created', 'pending'].includes(item.status) && item.redirect_url && safeCheckoutUrl(item.redirect_url));
   const isPro = user?.plan === 'pro';
 
   const history = useCallback(async () => {
@@ -36,6 +40,14 @@ export default function UpgradeScreen() {
     try { await refreshProfile(); }
     catch { setNotice('Riwayat diperbarui, tetapi profil belum dapat dimuat ulang. Periksa lagi.'); }
   }, [refreshProfile]);
+
+  // Coming back from the Midtrans browser (or through sawitcare://payment/finish)
+  // should show the current status without asking the user to refresh by hand.
+  const firstFocus = useRef(true);
+  useFocusEffect(useCallback(() => {
+    if (firstFocus.current) { firstFocus.current = false; return; }
+    void history().catch(() => {});
+  }, [history]));
 
   useEffect(() => {
     let active = true;
@@ -65,7 +77,9 @@ export default function UpgradeScreen() {
     const planCode = selected;
     const payment = await attempts.create(user.id, clientId, id => api.create(id, planCode));
     setItems(current => [payment, ...current.filter(item => item.order_id !== payment.order_id)]);
-    setNotice('Transaksi dibuat. Buka halaman pembayaran, lalu periksa status setelah selesai.');
+    // Open the checkout straight away: leaving the user to find the row in the
+    // history list below is where they were getting stuck.
+    await pay(payment);
   });
 
   const recover = () => void run(async () => {
@@ -78,11 +92,28 @@ export default function UpgradeScreen() {
     setNotice('Transaksi dipulihkan. Periksa statusnya di riwayat pembelian.');
   });
 
-  const open = (payment: Payment) => void run(async () => {
+  /**
+   * Open the Midtrans page, then ask the server for the real status.
+   *
+   * Closing the browser is not proof of payment, so the status always comes from
+   * the server. Without this the user had to reopen the app to see PRO active.
+   */
+  const pay = async (payment: Payment) => {
     if (!payment.redirect_url || !safeCheckoutUrl(payment.redirect_url)) throw new Error('invalid checkout URL');
     await openAuthorizedCheckout(payment.redirect_url, assertServerAuthorized, WebBrowser.openBrowserAsync);
-    setNotice('Menutup halaman pembayaran bukan tanda pembayaran berhasil. Tekan "Periksa status" di riwayat pembelian.');
-  });
+    const updated = await api.status(payment.order_id).catch(() => null);
+    if (!updated) {
+      setNotice('Halaman pembayaran ditutup. Tekan "Periksa status" untuk memperbarui.');
+      return;
+    }
+    setItems(current => current.map(item => item.order_id === updated.order_id ? updated : item));
+    try { await refreshProfile(); } catch { /* profile refresh is best effort */ }
+    if (updated.status === 'paid') setNotice('Pembayaran berhasil. Paket PRO sudah aktif.');
+    else if (updated.status === 'pending') setNotice('Pembayaran belum diterima. Selesaikan pembayaran, lalu tekan "Periksa status".');
+    else setNotice('Status pembayaran sudah diperbarui.');
+  };
+
+  const open = (payment: Payment) => void run(async () => { await pay(payment); });
 
   const check = (payment: Payment) => void run(async () => {
     const updated = await api.status(payment.order_id);
@@ -141,20 +172,16 @@ export default function UpgradeScreen() {
 
     <Pressable
       accessibilityRole="button"
-      disabled={busy || !loaded || hasUncertainCheckout || !activePlan}
-      onPress={() => create()}
-      style={[styles.payButton, (busy || !loaded || hasUncertainCheckout || !activePlan) && styles.disabled]}
+      disabled={busy || !loaded || (!resumable && (hasUncertainCheckout || !activePlan))}
+      onPress={() => resumable ? open(resumable) : create()}
+      style={[styles.payButton, (busy || !loaded || (!resumable && (hasUncertainCheckout || !activePlan))) && styles.disabled]}
     >
       <Text style={styles.payButtonText}>
-        {activePlan ? `Bayar ${planPriceLabel(activePlan)}` : 'Pilih paket'}
+        {resumable ? 'Lanjutkan pembayaran' : activePlan ? `Bayar ${planPriceLabel(activePlan)}` : 'Pilih paket'}
       </Text>
     </Pressable>
-    {hasUncertainCheckout ? <Text style={styles.warning}>Ada transaksi yang belum selesai. Selesaikan atau periksa statusnya di riwayat pembelian sebelum membayar lagi.</Text> : null}
+    {hasUncertainCheckout && !resumable ? <Text style={styles.warning}>Ada transaksi yang statusnya belum pasti. Periksa statusnya di riwayat pembelian sebelum membayar lagi.</Text> : null}
 
-    <View style={styles.sandboxNotice}>
-      <Text style={styles.sandboxTitle}>Mode simulasi (sandbox)</Text>
-      <Text accessibilityRole="alert" style={styles.sandboxText}>Pembayaran ini hanya simulasi Midtrans; tidak ada uang yang berpindah. Gunakan data uji resmi, bukan kartu atau rekening asli.</Text>
-    </View>
     {busy ? <ActivityIndicator color="#206B38" style={styles.loading} /> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
@@ -217,9 +244,6 @@ const styles = StyleSheet.create({
   payButtonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 16 },
   disabled: { opacity: 0.5 },
   warning: { color: '#8A5A00', backgroundColor: '#FFF7E4', borderRadius: 10, padding: 12, marginTop: 12, lineHeight: 20 },
-  sandboxNotice: { marginTop: 18, padding: 16, backgroundColor: '#FFF7E4', borderWidth: 1, borderColor: '#F0DDA7', borderRadius: 12 },
-  sandboxTitle: { color: '#775300', fontWeight: '800' },
-  sandboxText: { color: '#775300', lineHeight: 20, marginTop: 5 },
   loading: { marginTop: 16 },
   heading: { flexDirection: 'row', alignItems: 'center', marginTop: 30, marginBottom: 12 },
   headingText: { flex: 1 },

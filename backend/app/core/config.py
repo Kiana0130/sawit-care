@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     port: int = 8000
     midtrans_server_key: str = ""
     midtrans_signature_key: str = ""
+    # Where Midtrans sends the browser after a payment finishes. The app scheme
+    # makes Android/iOS hand control back to Sawit Care instead of leaving the
+    # user on a dead page. Without this, Snap uses its dashboard default.
+    payment_finish_url: str = "sawitcare://payment/finish"
     jwt_secret_key: str = "development-only-secret-change-before-deploy-32-bytes"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15

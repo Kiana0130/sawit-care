@@ -139,7 +139,14 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
         }
       } catch (error) {
         // Expo Go has no TFLite native module; keep saving so the rest of the flow is testable.
-        if (error instanceof ModelUnavailableError) setModelNotice('Model AI hanya tersedia di development build. Scan tetap disimpan tanpa hasil klasifikasi.');
+        if (error instanceof ModelUnavailableError) {
+          setModelNotice('Model AI tidak tersedia di build ini. Scan tetap disimpan tanpa hasil klasifikasi.');
+        } else {
+          // Any other failure (asset, preprocessing, native link) used to be
+          // swallowed, leaving an UNDETERMINED scan with no explanation.
+          const detail = error instanceof Error ? error.message.slice(0, 120) : 'kesalahan tidak dikenal';
+          setModelNotice(`Model gagal dijalankan (${detail}). Scan disimpan tanpa hasil klasifikasi.`);
+        }
         classification = undefined;
       }
       if (currentAccount.current !== account) return;

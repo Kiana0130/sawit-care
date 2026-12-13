@@ -155,6 +155,9 @@ async def create_payment(payload: CreatePayment, user: User = Depends(get_curren
                 "quantity": 1,
                 "name": plan["name"],
             }],
+            # Send the user back into the app once the payment page finishes;
+            # otherwise Snap falls back to its dashboard default (example.com).
+            "callbacks": {"finish": settings.payment_finish_url},
         })
         url = result.get("redirect_url")
         if not isinstance(url, str) or not url.startswith("https://app.sandbox.midtrans.com/"):

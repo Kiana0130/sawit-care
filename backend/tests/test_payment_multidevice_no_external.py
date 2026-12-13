@@ -80,3 +80,22 @@ async def test_overlapping_checkout_requests_create_only_one_order(isolated_chec
         assert len(rows) == 1
         assert rows[0].order_id == calls[0][1]
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_checkout_tells_midtrans_to_return_to_the_app(isolated_checkout, monkeypatch):
+    """Without callbacks.finish, Snap falls back to its dashboard default page
+    (example.com), so the user finishes paying and never gets back to the app.
+    """
+    client, _ = isolated_checkout
+    captured = {}
+
+    async def provider(method, url, body=None):
+        captured.update(body or {})
+        return {'redirect_url': 'https://app.sandbox.midtrans.com/snap/v2/test'}
+
+    monkeypatch.setattr(payments, 'midtrans_request', provider)
+    monkeypatch.setattr(settings, 'payment_finish_url', 'sawitcare://payment/finish')
+    response = await client.post('/v1/payments', json={'client_id': str(uuid.uuid4())})
+    assert response.status_code == 200, response.text
+    assert captured['callbacks'] == {'finish': 'sawitcare://payment/finish'}

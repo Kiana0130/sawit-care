@@ -284,6 +284,28 @@ export async function getProfile(): Promise<User> {
   return request<User>('/users/me');
 }
 
+/**
+ * Sign in with a Google ID token. The token is verified by the server; the app
+ * never decides who the user is.
+ */
+export async function googleLogin(idToken: string): Promise<AuthResponse> {
+  const generation = ++sessionGeneration;
+  await logoutPending;
+  const deviceId = await getDeviceId();
+  const result = await request<AuthResponse>('/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ id_token: idToken, ...(deviceId ? { device_id: deviceId } : {}) }),
+  }, generation);
+  if (!await mutateTokens(generation, async () => {
+    await offlineIdentity.clear();
+    if (generation === sessionGeneration) await saveTokens(result.tokens.access_token, result.tokens.refresh_token);
+    if (generation === sessionGeneration) await clearLogoutMark();
+  })) {
+    throw new ApiError(401, 'UNAUTHENTICATED', 'Session superseded');
+  }
+  return result;
+}
+
 export async function updateProfile(name: string, email: string): Promise<User> {
   return request<User>('/users/me', {
     method: 'PATCH',

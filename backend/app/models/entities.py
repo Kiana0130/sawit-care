@@ -18,6 +18,8 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     # NULL means the confirmation link was never clicked; login is refused until then.
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Stable Google account identifier ("sub" claim). NULL for password accounts.
+    google_sub: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
     # Runtime only, not a column: set by attach_entitlement() from unrevoked subscriptions.
     pro_until = None
 

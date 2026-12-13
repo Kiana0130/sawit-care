@@ -287,6 +287,12 @@ chmod 600 .env
 akun Google, lalu buat **App Password** di
 https://myaccount.google.com/apppasswords (16 huruf, tanpa spasi).
 
+> **Jangan pakai Gmail pribadi untuk produksi.** Kuota pengiriman Gmail sangat
+> kecil dan bisa habis dalam sehari (error `550 5.4.5 Daily user sending limit
+> exceeded`). Begitu kuota habis, pendaftaran baru tetap membuat akun tetapi
+> email konfirmasi tidak terkirim, sehingga pengguna tidak bisa login. Lihat
+> bagian 8.1 untuk memakai penyedia email transaksional.
+
 ### 2.7 Nyalakan backend
 
 ```bash
@@ -630,17 +636,189 @@ Buka `https://api.domainmu.com/v1/admin`, masukkan `ADMIN_TOKEN`.
 
 ---
 
-## Total biaya
+## Bagian 8 — Email transaksional dan Google Sign-In
 
+### 8.1 Ganti Gmail ke Brevo (perbaiki error kuota)
+
+Gmail pribadi punya kuota harian kecil. Error
+`550 5.4.5 Daily user sending limit exceeded` berarti kuota itu habis. Solusinya
+memakai penyedia email transaksional. **Brevo** dipilih karena memakai SMTP
+relay, jadi **tidak ada kode yang perlu diubah** — hanya nilai `.env`.
+
+1. Daftar di https://www.brevo.com (gratis, 300 email/hari).
+2. **Senders, Domains & Dedicated IPs** → **Senders** → **Add a sender**.
+   Masukkan email Anda, lalu klik tautan verifikasi yang dikirim Brevo.
+3. **SMTP & API** → tab **SMTP** → **Generate a new SMTP key**. Simpan key-nya.
+   Di halaman yang sama terlihat *SMTP server*, *Port*, dan *Login*.
+
+   > Key SMTP **berbeda** dari API key. Memakai API key di kolom password akan
+   > gagal autentikasi.
+
+4. Ubah `.env` di VPS:
+
+   ```ini
+   SMTP_HOST=smtp-relay.brevo.com
+   SMTP_PORT=587
+   SMTP_USERNAME=<login SMTP dari halaman Brevo>
+   SMTP_PASSWORD=<SMTP key, bukan API key>
+   SMTP_FROM=Sawit Care <email-yang-diverifikasi-tadi>
+   SMTP_STARTTLS=true
+   ```
+
+   `SMTP_FROM` **harus** sama dengan sender yang sudah diverifikasi, kalau tidak
+   Brevo menolak.
+
+5. Terapkan:
+
+   ```bash
+   cd /opt/sawit-care/backend
+   docker compose -f docker-compose.supabase.yml up -d
+   ```
+
+6. Uji dari console admin: buat akun uji, lalu lihat log
+
+   ```bash
+   docker compose -f docker-compose.supabase.yml logs --tail 30 api | grep -i email
+   ```
+
+   Kalau berhasil, tidak ada lagi tulisan `Verification email delivery failed`.
+
+**Akun yang telanjur terdaftar tanpa email terkirim** tidak perlu didaftarkan
+ulang. Buka console admin (`/v1/admin`), cari akunnya, lalu klik
+**Verifikasi email**. Tombol itu muncul hanya untuk akun yang belum terverifikasi.
+
+Alternatif lain: **Resend** (`smtp.resend.com`, port 465, username `resend`,
+password = API key). Resend mewajibkan domain terverifikasi, jadi butuh domain
+sendiri. Brevo lebih mudah karena cukup verifikasi satu alamat email.
+
+### 8.2 Google Sign-In
+
+Login Google memakai library resmi Google (`@react-native-google-signin`), sesuai
+anjuran dokumentasi Expo. Token diverifikasi di server; aplikasi tidak dipercaya
+menentukan identitas.
+
+**a. Buat project di Google Cloud Console**
+
+1. Buka https://console.cloud.google.com → buat project baru, misal
+   `Sawit Care`.
+2. **APIs & Services** → **OAuth consent screen** → pilih **External** → isi nama
+   aplikasi, email dukungan, dan email developer. Simpan.
+3. **APIs & Services** → **Credentials** → **Create credentials** →
+   **OAuth client ID**.
+
+**b. Buat tiga client ID**
+
+| Jenis | Untuk apa | Isian |
+|---|---|---|
+| **Web application** | Audience token yang diminta aplikasi | Name: `Sawit Care Web` |
+| **Android** | Mengizinkan aplikasi Android meminta token | Package: `com.kiana1.sawitcare`, SHA-1: lihat bawah |
+| **iOS** (kalau perlu) | Untuk build iOS | Bundle ID: `com.kiana1.sawitcare` |
+
+Ambil SHA-1 keystore yang dipakai EAS:
+
+```bash
+cd ~/sawit-care
+eas credentials --platform android
+```
+
+Pilih **Keystore: Manage everything needed to build your project** → lihat
+bagian **SHA-1 Fingerprint**. Salin nilai itu ke form client ID Android.
+
+> SHA-1 ini **wajib** cocok. Kalau tidak, Google menolak permintaan token dengan
+> error `DEVELOPER_ERROR` atau `10`.
+
+**c. Isi nilai di server dan aplikasi**
+
+`backend/.env` di VPS:
+
+```ini
+# Boleh lebih dari satu, dipisah koma. Isi Web client ID (dan Android bila ada).
+GOOGLE_CLIENT_IDS=1234567890-abc.apps.googleusercontent.com
+```
+
+`.env` di root project (laptop, sebelum build):
+
+```ini
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
+```
+
+Kalau `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` kosong, tombol Google **tidak muncul**
+sama sekali — build tetap aman.
+
+**d. Build ulang**
+
+Library ini modul native, jadi wajib build baru:
+
+```bash
+cd ~/sawit-care
+eas build --platform android --profile preview
+```
+
+**e. Cara kerja setelah aktif**
+
+* Pengguna baru: akun dibuat otomatis, email dianggap sudah terverifikasi (Google
+  sudah membuktikannya), jadi tidak perlu klik tautan konfirmasi.
+* Pengguna yang sudah punya akun password dengan email sama: akunnya **ditautkan**,
+  scan dan paket PRO tidak hilang.
+* Akun Google tidak punya password, jadi tidak bisa login lewat jalur password.
+
+**Kalau gagal**, cek berurutan:
+
+| Gejala | Penyebab |
+|---|---|
+| Tombol Google tidak muncul | `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` kosong saat build |
+| `DEVELOPER_ERROR` / kode 10 | SHA-1 belum didaftarkan, atau package name salah |
+| `401 GOOGLE_TOKEN_INVALID` | `GOOGLE_CLIENT_IDS` di server tidak cocok dengan client ID aplikasi |
+| `Google tidak mengirim token identitas` | Client ID yang dipakai bukan tipe **Web** |
+
+---
+
+## Total biaya
 | Item | Biaya |
 |---|---|
 | Supabase Free | Rp0 |
+| Brevo (email, 300/hari) | Rp0 |
 | VPS Mikro | Rp25.000/bln |
 | Domain `.com` (tahunan) | ~Rp15.000/bln |
 | EAS Build | Rp0 |
 | **Total** | **~Rp40.000/bln** |
 
 ## Kalau ada masalah
+
+### APK crash saat dibuka: `Failed to create an instance of class androidx.work.impl.WorkDatabase`
+
+Ini **bukan** bug di kode aplikasi. Penyebabnya kombinasi tiga hal:
+
+1. Template Expo SDK 58 menyalakan R8 di release build
+   (`android.enableMinifyInReleaseBuilds=true`), dan AGP 9 menjalankan R8 dalam
+   *full mode*.
+2. `react-native-maps` 1.29 menarik `androidx.work:work-runtime:2.9.1`, yang
+   membawa Room 2.5.0.
+3. Aturan bawaan Room 2.5.0 (`-keep class * extends androidx.room.RoomDatabase`
+   tanpa spesifikasi member) tidak menjaga konstruktor tanpa argumen. R8
+   menghapusnya, sehingga WorkManager gagal membuat database-nya lewat refleksi
+   saat aplikasi dibuka.
+
+Perbaikannya ada di `app.json` lewat `expo-build-properties`, dan sudah
+dipasang:
+
+```json
+["expo-build-properties", {
+  "android": {
+    "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class * extends androidx.work.InputMerger { <init>(); }"
+  }
+}]
+```
+
+Setelah mengubah ini, **APK harus di-build ulang** — bug ini hanya muncul di
+build release yang diminifikasi, jadi build debug tidak akan memperlihatkannya.
+
+Alternatif kalau masih gagal: matikan R8 sepenuhnya dengan menambahkan
+`"enableMinifyInReleaseBuilds": false` pada blok `android` yang sama. APK jadi
+lebih besar, tapi tidak ada risiko kelas terhapus.
+
+Gejala khas di stack trace: nama kelas ter-obfuscate (`n70`, `gi4`) dan ada
+penanda `r8-map-id-...`. Itu tanda pasti build yang diminifikasi.
 
 | Gejala | Penyebab umum | Solusi |
 |---|---|---|

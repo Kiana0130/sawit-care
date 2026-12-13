@@ -4,6 +4,7 @@ PRO normally comes from a verified Midtrans payment, and subscriptions.payment_i
 is NOT NULL/UNIQUE, so a manual grant must record a synthetic payment. These
 tests pin that behaviour plus the fail-closed token check.
 """
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -146,6 +147,33 @@ async def test_grant_rejects_unknown_user_and_bad_duration(ctx):
     user_id = uuid.uuid4()
     assert (await client.post(f"/v1/admin/users/{user_id}/grant?days=0", headers=AUTH)).status_code == 422
     assert (await client.post(f"/v1/admin/users/{user_id}/grant?days=99999", headers=AUTH)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_console_script_parses(ctx):
+    """The console is one inline script; a stray newline breaks every button.
+
+    A Python string without a raw prefix turns `\\n` into a real newline, which
+    silently produces invalid JavaScript. Node is used when available because it
+    is the only reliable check for that.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    client, _ = ctx
+    html = (await client.get("/v1/admin")).text
+    match = re.search(r"<script>(.*?)</script>", html, re.S)
+    assert match is not None, "console page has no script block"
+    script = match.group(1)
+
+    if shutil.which("node") is None:
+        pytest.skip("node not installed")
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as handle:
+        handle.write(script)
+        path = handle.name
+    result = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.asyncio

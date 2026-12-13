@@ -77,5 +77,18 @@ class ResendVerificationRequest(BaseModel):
         return str(value).lower()
 
 
+class GoogleLoginRequest(BaseModel):
+    """An ID token issued by Google Sign-In on the device.
+
+    The token is verified server-side (signature, issuer, audience) before any
+    account is created or linked; the client is never trusted for identity.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    id_token: str = Field(min_length=32, max_length=4096)
+    device_id: str | None = Field(default=None, min_length=8, max_length=128)
+
+
 class SimpleMessage(BaseModel):
     message: str

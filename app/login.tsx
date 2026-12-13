@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 
 import { getApiErrorMessage, resendVerification } from '@/lib/api';
 import { showMessage } from '@/lib/feedback';
+import { GoogleSignInCancelled, GoogleSignInUnavailable, getGoogleIdToken, googleSignInConfigured } from '@/lib/google-signin';
 import { useAuth } from '@/providers/auth-provider';
 
 const PRIMARY = '#1B5E20';
@@ -15,9 +16,29 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [unverified, setUnverified] = useState(false);
   const [resending, setResending] = useState(false);
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
+
+  const masukDenganGoogle = () => {
+    if (googleSubmitting) return;
+    setGoogleSubmitting(true);
+    setUnverified(false);
+    void getGoogleIdToken()
+      .then((idToken) => loginWithGoogle(idToken))
+      .then(() => showMessage('Login berhasil', 'Selamat datang kembali.'))
+      .catch((error: unknown) => {
+        // Closing the Google sheet is not a failure worth a dialog.
+        if (error instanceof GoogleSignInCancelled) return;
+        if (error instanceof GoogleSignInUnavailable) {
+          showMessage('Google Sign-In', error.message);
+          return;
+        }
+        showMessage('Login gagal', getApiErrorMessage(error, 'Tidak dapat terhubung ke server.'));
+      })
+      .finally(() => setGoogleSubmitting(false));
+  };
 
   const masuk = () => {
     if (!email.trim() || !password) {
@@ -50,6 +71,12 @@ export default function LoginScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+      >
       <View style={styles.card}>
         <Text style={styles.logo}>Sawit Care</Text>
         <Text style={styles.title}>Selamat Datang</Text>
@@ -73,17 +100,43 @@ export default function LoginScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Masuk" accessibilityState={{ disabled: submitting }} disabled={submitting} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, submitting && styles.disabled]} onPress={masuk}>
           {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryButtonText}>Masuk</Text>}
         </Pressable>
+        {googleSignInConfigured ? (
+          <>
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>atau</Text>
+              <View style={styles.dividerLine} />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Masuk dengan Google"
+              accessibilityState={{ disabled: googleSubmitting }}
+              disabled={googleSubmitting}
+              onPress={masukDenganGoogle}
+              style={({ pressed }) => [styles.googleButton, pressed && styles.pressed, googleSubmitting && styles.disabled]}
+            >
+              {googleSubmitting ? <ActivityIndicator color="#3C4043" /> : (
+                <>
+                  <Text style={styles.googleMark}>G</Text>
+                  <Text style={styles.googleButtonText}>Masuk dengan Google</Text>
+                </>
+              )}
+            </Pressable>
+          </>
+        ) : null}
         <View style={styles.footerRow}>
           <Text style={styles.footerText}>Belum punya akun? </Text>
           <Link href={{ pathname: '/register' }} asChild><Pressable accessibilityRole="link" style={styles.footerLink}><Text style={styles.link}>Daftar di sini</Text></Pressable></Link>
         </View>
       </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: '#F5F5F5', flex: 1, justifyContent: 'center', padding: 20 },
+  screen: { backgroundColor: '#F5F5F5', flex: 1 },
+  scroll: { flexGrow: 1, justifyContent: 'center', padding: 20 },
   card: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 22 },
   logo: { color: PRIMARY, fontSize: 30, fontWeight: '800', textAlign: 'center' },
   title: { color: '#212121', fontSize: 24, fontWeight: '800', marginTop: 22, textAlign: 'center' },
@@ -100,6 +153,12 @@ const styles = StyleSheet.create({
   passwordToggle: { alignItems: 'center', justifyContent: 'center', minWidth: 48, minHeight: 48, paddingHorizontal: 12 },
   primaryButton: { alignItems: 'center', backgroundColor: PRIMARY, borderRadius: 10, justifyContent: 'center', marginTop: 26, minHeight: 52 },
   primaryButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  dividerRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 20 },
+  dividerLine: { backgroundColor: '#E0E0E0', flex: 1, height: 1 },
+  dividerText: { color: '#9E9E9E', fontSize: 13 },
+  googleButton: { alignItems: 'center', borderColor: '#DADCE0', borderRadius: 10, borderWidth: 1, flexDirection: 'row', gap: 10, justifyContent: 'center', marginTop: 16, minHeight: 52 },
+  googleMark: { color: '#4285F4', fontSize: 19, fontWeight: '900' },
+  googleButtonText: { color: '#3C4043', fontSize: 15, fontWeight: '700' },
   footerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
   footerLink: { minHeight: 48, minWidth: 48, justifyContent: 'center' },
   footerText: { color: '#757575', fontSize: 14 },

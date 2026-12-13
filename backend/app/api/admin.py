@@ -125,6 +125,27 @@ async def grant_pro(
     }
 
 
+@router.post("/users/{user_id}/verify-email")
+async def verify_user_email(
+    user_id: uuid.UUID,
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Confirm an address without the emailed link.
+
+    Needed when mail delivery fails (provider quota, bad SMTP credentials) and
+    the account is otherwise stranded: login is refused until the address is
+    confirmed, and no link was ever delivered.
+    """
+    user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is None:
+        raise HTTPException(status_code=404, detail="RESOURCE_NOT_FOUND")
+    if user.email_verified_at is None:
+        user.email_verified_at = _now()
+        await db.commit()
+    return {"user": await _serialize_user(db, user), "verified": True}
+
+
 @router.post("/users/{user_id}/revoke")
 async def revoke_pro(
     user_id: uuid.UUID,
@@ -283,6 +304,7 @@ async function loadUsers(){
       <td>
         <button class="ghost" onclick="grant('${u.id}')">Beri PRO</button>
         ${u.plan === 'pro' ? `<button class="danger" onclick="revoke('${u.id}')">Cabut</button>` : ''}
+        ${u.email_verified ? '' : `<button class="ghost" onclick="verifyEmail('${u.id}')">Verifikasi email</button>`}
       </td></tr>`).join('') : '<tr><td colspan="6" class="muted">Tidak ada akun.</td></tr>';
   }catch(e){ tbody.innerHTML = `<tr><td colspan="6" class="warn">${esc(e.message)}</td></tr>`; }
 }
@@ -297,6 +319,11 @@ async function grant(id){
 async function revoke(id){
   if(!confirm('Cabut PRO akun ini sekarang?')) return;
   try{ await api(`/v1/admin/users/${id}/revoke`, {method:'POST'}); loadUsers(); }
+  catch(e){ alert(e.message); }
+}
+async function verifyEmail(id){
+  if(!confirm('Tandai email akun ini sebagai sudah terverifikasi? Pakai hanya kalau pengiriman email gagal dan pemilik akun sudah Anda kenali.')) return;
+  try{ await api(`/v1/admin/users/${id}/verify-email`, {method:'POST'}); loadUsers(); }
   catch(e){ alert(e.message); }
 }
 async function loadScans(){

@@ -1,7 +1,7 @@
 import { Link, router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { getApiErrorMessage } from '@/lib/api';
 import { showMessage } from '@/lib/feedback';
@@ -35,11 +35,19 @@ export default function RegisterScreen() {
 
     setSubmitting(true);
     void register(nama.trim(), email.trim(), password)
-      .then(() => {
-        showMessage(
-          'Cek email Anda',
-          `Kami mengirim tautan konfirmasi ke ${email.trim()}. Buka tautan itu dulu, lalu login. Periksa juga folder spam.`,
-        );
+      .then((result) => {
+        if (result.verification_sent) {
+          showMessage(
+            'Cek email Anda',
+            `Kami mengirim tautan konfirmasi ke ${email.trim()}. Buka tautan itu dulu, lalu login. Periksa juga folder spam.`,
+          );
+        } else {
+          // Saying "check your email" here would strand the account: nothing was sent.
+          showMessage(
+            'Akun dibuat, email belum terkirim',
+            `Akun ${email.trim()} sudah terdaftar, tetapi email konfirmasi gagal dikirim. Coba "Kirim ulang tautan konfirmasi" di halaman login beberapa saat lagi, atau hubungi admin.`,
+          );
+        }
         router.replace('/login');
       })
       .catch((error: unknown) => showMessage('Registrasi gagal', getApiErrorMessage(error, 'Tidak dapat terhubung ke server.')))
@@ -48,7 +56,14 @@ export default function RegisterScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.card}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        // Keeps the last field reachable above the keyboard on Android too.
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+      >
+        <View style={styles.card}>
         <Text style={styles.logo}>Sawit Care</Text>
         <Text style={styles.title}>Buat Akun Baru</Text>
         <Text style={styles.subtitle}>Daftarkan diri Anda untuk mulai merawat kebun. Kami akan mengirim tautan konfirmasi ke email Anda.</Text>
@@ -80,12 +95,14 @@ export default function RegisterScreen() {
           <Link href={{ pathname: '/login' }} asChild><Pressable accessibilityRole="link" style={styles.footerLink}><Text style={styles.link}>Login di sini</Text></Pressable></Link>
         </View>
       </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: '#F5F5F5', flex: 1, justifyContent: 'center', padding: 20 },
+  screen: { backgroundColor: '#F5F5F5', flex: 1 },
+  scroll: { flexGrow: 1, justifyContent: 'center', padding: 20 },
   card: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 22 },
   logo: { color: PRIMARY, fontSize: 30, fontWeight: '800', textAlign: 'center' },
   title: { color: '#212121', fontSize: 24, fontWeight: '800', marginTop: 16, textAlign: 'center' },

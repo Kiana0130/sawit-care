@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { PropsWithChildren } from 'react';
 import { router } from 'expo-router';
 
-import { bindSessionIdentity, changePassword as apiChangePassword, clearSessionIdentity, clearSessionTokens, getSessionGeneration, deleteAccount as apiDeleteAccount, getProfile, login as apiLogin, logout as apiLogout, register as apiRegister, updateProfile as apiUpdateProfile, User } from '@/lib/api';
+import { bindSessionIdentity, changePassword as apiChangePassword, clearSessionIdentity, clearSessionTokens, getSessionGeneration, deleteAccount as apiDeleteAccount, getProfile, googleLogin as apiGoogleLogin, login as apiLogin, logout as apiLogout, register as apiRegister, updateProfile as apiUpdateProfile, User } from '@/lib/api';
+import type { RegisterResult } from '@/lib/api';
 import { getAccessToken, isLogoutMarked } from '@/lib/auth-storage';
 import { readCache } from '@/lib/offline-storage';
 import { saveEntitlement, offlinePlan } from '@/lib/entitlement-cache';
@@ -16,7 +17,8 @@ type AuthContextValue = {
   offline: boolean;
   reconnect: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  loginWithGoogle: (idToken: string) => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<RegisterResult>;
   updateProfile: (name: string, email: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -122,9 +124,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setUser(result.user);
       router.replace('/(tabs)');
     },
+    async loginWithGoogle(idToken) {
+      const generation = ++session.generation;
+      const pending = apiGoogleLogin(idToken);
+      const tokenGeneration = getSessionGeneration();
+      const result = await pending;
+      if (generation !== session.generation) return;
+      await identityMutation(generation, async () => { await bindSessionIdentity(tokenGeneration, result.user, result.tokens.refresh_token); });
+      if (generation !== session.generation) return;
+      setLoading(false);
+      session.locked = false;
+      setServerAuthorized(true); setOffline(false);
+      setTokenGeneration(tokenGeneration);
+      setUser(result.user);
+      router.replace('/(tabs)');
+    },
     async register(name, email, password) {
       // No session is created: the confirmation link must be opened first.
-      await apiRegister(name, email, password);
+      // The caller needs `verification_sent` to tell the user the truth when
+      // delivery fails (quota, bad credentials) instead of "check your email".
+      return apiRegister(name, email, password);
     },
     async updateProfile(name, email) {
       const updated = await apiUpdateProfile(name, email);

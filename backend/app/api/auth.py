@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import logging
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
@@ -11,6 +13,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.email import send_verification_email
 from app.core.email_conflict import is_email_conflict
+from app.core.google_auth import GoogleTokenError, verify_google_id_token
 from app.core.rate_limit import limit_account_requests
 from app.core.security import (
     create_access_token,
@@ -23,6 +26,7 @@ from app.models import RefreshToken, User
 from app.models.entities import EmailVerificationToken, UserDevice
 from app.schemas.auth import (
     AuthResponse,
+    GoogleLoginRequest,
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
@@ -35,6 +39,8 @@ from app.schemas.auth import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+logger = logging.getLogger(__name__)
 
 
 async def _bind_device(db: AsyncSession, user: User, device_id: str) -> bool:
@@ -214,6 +220,65 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> Au
     if payload.device_id and await _bind_device(db, user, payload.device_id):
         await _revoke_sessions(db, user)
 
+    raw_refresh = await persist_refresh_token(db, user)
+    await db.commit()
+    return auth_response(user, raw_refresh)
+
+
+@router.post("/google", response_model=AuthResponse, dependencies=[Depends(limit_account_requests)])
+async def google_login(payload: GoogleLoginRequest, db: AsyncSession = Depends(get_db)) -> AuthResponse:
+    """Sign in with a Google ID token, linking or creating the local account.
+
+    The token is verified server-side; nothing the client says about identity is
+    trusted. Three cases are handled:
+      * known Google account  -> sign in
+      * existing email, no Google link -> link them (Google has verified the address)
+      * neither               -> create an account, already verified
+    """
+    try:
+        claims = verify_google_id_token(payload.id_token)
+    except GoogleTokenError as exc:
+        # Logged for diagnosis, never returned: the reason helps an attacker.
+        logger.warning("Google sign-in rejected: %s", exc)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="GOOGLE_TOKEN_INVALID") from exc
+
+    sub = str(claims["sub"])[:64]
+    email = str(claims["email"]).strip().lower()[:150]
+    name = str(claims.get("name") or email.split("@")[0]).strip()[:100] or "Pengguna"
+    now = datetime.now(timezone.utc)
+
+    user = await db.scalar(select(User).where(User.google_sub == sub).with_for_update())
+    if user is None:
+        user = await db.scalar(select(User).where(User.email == email).with_for_update())
+        if user is None:
+            # password_hash is NOT NULL: store an unguessable random hash so this
+            # account simply cannot use the password login path.
+            user = User(
+                name=name,
+                email=email,
+                password_hash=hash_password(secrets.token_urlsafe(48)),
+                google_sub=sub,
+                email_verified_at=now,
+            )
+            db.add(user)
+            try:
+                await db.flush()
+            except IntegrityError as exc:
+                await db.rollback()
+                if is_email_conflict(exc):
+                    raise HTTPException(status_code=409, detail="EMAIL_ALREADY_EXISTS") from exc
+                raise
+        else:
+            user.google_sub = sub
+            if user.email_verified_at is None:
+                # Google already proved ownership of this address.
+                user.email_verified_at = now
+    elif user.email_verified_at is None:
+        user.email_verified_at = now
+
+    await attach_entitlement(db, user)
+    if payload.device_id and await _bind_device(db, user, payload.device_id):
+        await _revoke_sessions(db, user)
     raw_refresh = await persist_refresh_token(db, user)
     await db.commit()
     return auth_response(user, raw_refresh)

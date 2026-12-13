@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     email_verification_ttl_hours: int = Field(default=24, ge=1, le=168)
     app_public_url: str = "http://localhost:8081"
+    # Comma-separated Google OAuth client IDs whose ID tokens we accept. Both the
+    # web client ID (what the app requests the token with) and any Android/iOS
+    # client ID may be listed. Empty disables Google sign-in entirely.
+    google_client_ids: str = ""
     # Operator console (see app/api/admin.py). Empty disables the whole console,
     # which is the safe default: no token, no access.
     admin_token: str = ""

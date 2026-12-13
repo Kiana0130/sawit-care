@@ -9,7 +9,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
-from app.core.database import Base
+from app.core.database import Base, _engine_kwargs
 from app.models import DailyScanUsage, ConditionClass, RefreshToken, Scan, Subscription, SubscriptionPlan, Tree, User, UserDevice  # noqa: F401
 
 config = context.config
@@ -34,10 +34,13 @@ def run_migrations_offline() -> None:
 
 
 async def run_async_migrations() -> None:
+    # Migrations must use the same TLS / prepared-statement options as the app,
+    # otherwise "alembic upgrade head" fails against a managed pooler.
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=_engine_kwargs().get("connect_args", {}),
     )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)

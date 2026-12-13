@@ -24,8 +24,8 @@ async def test_review_blocks_existing_other_checkout(payment_client, monkeypatch
     async with sessions() as db:
         user = await db.scalar(select(User))
         db.add_all([
-            Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='review', status='review_required'),
-            Payment(user_id=user.id, client_id=client_id, order_id='other', status=status,
+            Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='review', transaction_status='review_required'),
+            Payment(user_id=user.id, client_id=client_id, order_id='other', transaction_status=status,
                     redirect_url='https://app.sandbox.midtrans.com/old' if status == 'pending' else None),
         ])
         await db.commit()

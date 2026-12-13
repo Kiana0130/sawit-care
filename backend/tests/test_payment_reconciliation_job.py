@@ -28,7 +28,7 @@ async def test_missed_notification_job_reconciles_all_pages_and_is_idempotent(tm
             user = User(id=uuid.uuid4(), name='test', email='job@example.com', password_hash='unused')
             db.add(user)
             for order in ('one', 'two'):
-                db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, status='pending', amount=25000))
+                db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, transaction_status='pending', gross_amount=25000))
             await db.commit()
         async def request(method, url, body=None):
             order = url.split('/')[-2]
@@ -40,7 +40,7 @@ async def test_missed_notification_job_reconciles_all_pages_and_is_idempotent(tm
             assert result['failed'] == 0
         async with sessions() as db:
             assert len((await db.scalars(select(Subscription))).all()) == 2
-            assert all(p.status == 'settlement' for p in (await db.scalars(select(Payment))).all())
+            assert all(p.transaction_status == 'settlement' for p in (await db.scalars(select(Payment))).all())
     finally:
         await engine.dispose()
 
@@ -62,7 +62,7 @@ async def test_failed_order_is_reported_and_does_not_block_later_orders(tmp_path
             user = User(id=uuid.uuid4(), name="test", email="failure@example.com", password_hash="unused")
             db.add(user)
             for order in ("bad", "good"):
-                db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, status="pending", amount=25000))
+                db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, transaction_status="pending", gross_amount=25000))
             await db.commit()
         async def request(method, url, body=None):
             order = url.split("/")[-2]
@@ -74,7 +74,7 @@ async def test_failed_order_is_reported_and_does_not_block_later_orders(tmp_path
         assert result["failed_orders"] == ["bad"]
         assert result["failed"] == 1
         async with sessions() as db:
-            assert (await db.scalar(select(Payment).where(Payment.order_id == "good"))).status == "settlement"
+            assert (await db.scalar(select(Payment).where(Payment.order_id == "good"))).transaction_status == "settlement"
     finally:
         await engine.dispose()
 
@@ -94,7 +94,7 @@ async def test_unstarted_provider_404_is_reported_for_manual_review(tmp_path, mo
         async with sessions() as db:
             user = User(id=uuid.uuid4(), name="test", email="missing@example.com", password_hash="unused")
             db.add(user)
-            db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="missing", status="checkout_uncertain", amount=25000))
+            db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="missing", transaction_status="checkout_uncertain", gross_amount=25000))
             await db.commit()
         async def request(method, url, body=None):
             return None
@@ -102,7 +102,7 @@ async def test_unstarted_provider_404_is_reported_for_manual_review(tmp_path, mo
         result = await reconcile_all(sessions)
         assert result["failed_orders"] == ["missing"]
         async with sessions() as db:
-            assert (await db.scalar(select(Payment))).status == "checkout_uncertain"
+            assert (await db.scalar(select(Payment))).transaction_status == "checkout_uncertain"
     finally:
         await engine.dispose()
 
@@ -125,7 +125,7 @@ async def test_job_bounds_work_and_reports_resume_cursor(tmp_path, monkeypatch):
             user = User(id=uuid.uuid4(), name="test", email="limit@example.com", password_hash="unused")
             db.add(user)
             for order in ("a", "b", "c"):
-                db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, status="pending", amount=25000))
+                db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, transaction_status="pending", gross_amount=25000))
             await db.commit()
         result = await reconcile_all(sessions, batch_size=2, max_orders=2)
         assert seen == ["a", "b"]
@@ -161,7 +161,7 @@ async def test_job_refuses_unconfirmed_reversal_of_granted_payment(tmp_path, mon
         async with sessions() as db:
             user = User(id=uuid.uuid4(), name="test", email="stale@example.com", password_hash="unused")
             db.add(user)
-            db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="stale", status="pending", amount=25000))
+            db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="stale", transaction_status="pending", gross_amount=25000))
             await db.commit()
         state = "settlement"
         async def request(method, url, body=None):
@@ -171,7 +171,7 @@ async def test_job_refuses_unconfirmed_reversal_of_granted_payment(tmp_path, mon
         state = "refund"
         assert (await reconcile_all(sessions))["failed_orders"] == ["stale"]
         async with sessions() as db:
-            assert (await db.scalar(select(Payment))).status == "settlement"
+            assert (await db.scalar(select(Payment))).transaction_status == "settlement"
             assert (await db.scalar(select(Subscription))).revoked_at is None
     finally:
         await engine.dispose()

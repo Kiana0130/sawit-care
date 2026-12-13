@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import effective_plan, get_current_user
-from app.api.scans import serialize_scan
+from app.api.scans import _record_progress, serialize_scan
 from app.core.database import get_db
 from app.models import Scan, Tree, User
 from app.models.entities import ProgressRecord
@@ -46,6 +46,14 @@ def serialize(tree: Tree) -> dict:
 async def create_tree(data: TreeCreate, user: User = Depends(require_pro), session: AsyncSession = Depends(get_db)):
     values = data.model_dump(exclude_none=True)
     user_id = user.id
+    # Two trees with the same name are indistinguishable on the map and in the
+    # timeline, so names must be unique per user (case-insensitive). A retry that
+    # reuses its own client id is excluded: it is the same tree, not a duplicate.
+    name_taken = select(Tree.id).where(Tree.user_id == user_id, func.lower(Tree.name) == data.name.lower())
+    if data.id is not None:
+        name_taken = name_taken.where(Tree.id != data.id)
+    if await session.scalar(name_taken) is not None:
+        raise HTTPException(status_code=409, detail='TREE_NAME_TAKEN')
     tree = Tree(user_id=user_id, **values)
     session.add(tree)
     try:
@@ -151,6 +159,17 @@ async def update_tree(tree_id: UUID, data: TreeUpdate, user: User = Depends(requ
     if not values or any(value is None for value in values.values()):
         raise HTTPException(status_code=422, detail='INVALID_INPUT')
     tree = await owned_tree(tree_id, user, session, lock=True)
+    new_name = values.get('name')
+    if new_name is not None and new_name.lower() != tree.name.lower():
+        duplicate = await session.scalar(
+            select(Tree.id).where(
+                Tree.user_id == user.id,
+                func.lower(Tree.name) == new_name.lower(),
+                Tree.id != tree.id,
+            )
+        )
+        if duplicate is not None:
+            raise HTTPException(status_code=409, detail='TREE_NAME_TAKEN')
     for key, value in values.items():
         setattr(tree, key, value)
     await session.commit()
@@ -180,6 +199,11 @@ async def associate_scan(tree_id: UUID, scan_id: UUID, user: User = Depends(requ
         if scan is None:
             raise HTTPException(status_code=404, detail='RESOURCE_NOT_FOUND')
         raise HTTPException(status_code=409, detail='SCAN_ALREADY_LINKED')
+    # Linking is the normal way a scan joins a tree, so the trend pair must be
+    # recorded here as well; otherwise progress tracking stays empty forever.
+    linked = await session.scalar(select(Scan).where(Scan.id == scan_id))
+    if linked is not None:
+        await _record_progress(session, tree_id, linked)
     await session.commit()
 
 

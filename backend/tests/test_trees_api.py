@@ -12,6 +12,8 @@ from app.core.security import create_access_token
 from app.main import app
 from app.models import Scan, User
 
+from .support import make_user
+
 
 @pytest_asyncio.fixture
 async def context():
@@ -19,12 +21,11 @@ async def context():
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    users = [User(id=uuid.uuid4(), name='Farmer', email=f'{uuid.uuid4()}@example.com', password_hash='x', plan=plan,
-                  pro_expires_at=datetime.now(timezone.utc) + timedelta(days=1) if plan == 'pro' else None)
-             for plan in ('pro', 'pro', 'free')]
-    scan = Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=users[0].id, image_object_key='unused')
     async with sessions() as session:
-        session.add_all([*users, scan])
+        # Two PRO accounts and one free account: the free one must be refused.
+        users = [await make_user(session, plan=plan) for plan in ('pro', 'pro', 'free')]
+        scan = Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=users[0].id, image_path='unused')
+        session.add(scan)
         await session.commit()
     async def override():
         async with sessions() as session:
@@ -110,7 +111,9 @@ def test_tree_migration_generates_postgresql_upgrade_and_downgrade(tmp_path):
     from pathlib import Path
     import subprocess
     import sys
-    path = Path(__file__).parents[1] / 'alembic/versions/0006_trees.py'
+    # Migrations were consolidated into 0011, which is the baseline schema and is
+    # deliberately irreversible, so only the upgrade path is checked here.
+    path = Path(__file__).parents[1] / 'alembic/versions/0011_sdd_schema.py'
     assert path.exists()
     script = """
 import importlib.util, sys
@@ -123,11 +126,9 @@ spec.loader.exec_module(migration)
 output = StringIO()
 migration.op = Operations(MigrationContext.configure(dialect_name='postgresql', opts={'as_sql': True, 'output_buffer': output}))
 migration.upgrade()
-migration.downgrade()
 sql = output.getvalue()
 assert 'CREATE TABLE trees' in sql
 assert 'ON DELETE SET NULL' in sql
-assert 'DROP TABLE trees' in sql
 """
     env = os.environ.copy()
     env.pop('PYTHONPATH', None)
@@ -166,7 +167,8 @@ async def test_stale_association_retry_does_not_overwrite_newer_tree(context):
     client, headers, scan_id = context
     payload = {"name": "Palm", "latitude": 0, "longitude": 0}
     first = (await client.post("/v1/trees", headers=headers[0], json=payload)).json()["id"]
-    second = (await client.post("/v1/trees", headers=headers[0], json=payload)).json()["id"]
+    # Tree names must be unique per account, so the second tree needs its own name.
+    second = (await client.post("/v1/trees", headers=headers[0], json={**payload, "name": "Palm 2"})).json()["id"]
     def path(tree): return f"/v1/trees/{tree}/scans/{scan_id}"
     assert (await client.put(path(first), headers=headers[0])).status_code == 204
     assert (await client.put(path(second), headers=headers[0])).status_code == 409
@@ -197,8 +199,8 @@ async def test_timeline_paginates_oldest_first_and_excludes_unlinked(context):
     async for session in app.dependency_overrides[get_db]():
         existing = await session.get(Scan, scan_id)
         newer_id = uuid.uuid4()
-        session.add(Scan(id=newer_id, client_id=uuid.uuid4(), user_id=existing.user_id, tree_id=existing.tree_id, image_object_key='unused', scanned_at=existing.scanned_at + timedelta(days=1)))
-        session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=existing.user_id, image_object_key='unused'))
+        session.add(Scan(id=newer_id, client_id=uuid.uuid4(), user_id=existing.user_id, tree_id=existing.tree_id, image_path='unused', scanned_at=existing.scanned_at + timedelta(days=1)))
+        session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=existing.user_id, image_path='unused'))
         await session.commit()
     path = f'/v1/trees/{tree}/timeline?page_size=1'
     first = (await client.get(path, headers=headers[0])).json()
@@ -221,7 +223,7 @@ async def test_timeline_tied_timestamps_have_deterministic_inverse_order(context
     async for session in app.dependency_overrides[get_db]():
         existing = await session.get(Scan, scan_id)
         for scan in ids[1:]:
-            session.add(Scan(id=scan, client_id=uuid.uuid4(), user_id=existing.user_id, tree_id=existing.tree_id, image_object_key='unused', scanned_at=existing.scanned_at))
+            session.add(Scan(id=scan, client_id=uuid.uuid4(), user_id=existing.user_id, tree_id=existing.tree_id, image_path='unused', scanned_at=existing.scanned_at))
         await session.commit()
     path = f'/v1/trees/{tree}/timeline?page_size=1'
     for order, expected in [('oldest', sorted(map(str, ids))), ('newest', sorted(map(str, ids), reverse=True))]:
@@ -246,7 +248,7 @@ async def test_timeline_cursor_survives_changes_before_boundary(context, order, 
         existing.scanned_at = base + timedelta(days=1)
         ids = [uuid.uuid4(), scan_id, uuid.uuid4()]
         for i in (0, 2):
-            session.add(Scan(id=ids[i], client_id=uuid.uuid4(), user_id=existing.user_id, tree_id=existing.tree_id, image_object_key='unused', scanned_at=base + timedelta(days=i)))
+            session.add(Scan(id=ids[i], client_id=uuid.uuid4(), user_id=existing.user_id, tree_id=existing.tree_id, image_path='unused', scanned_at=base + timedelta(days=i)))
         await session.commit()
     expected = ids if order == 'oldest' else ids[::-1]
     path = f'/v1/trees/{tree}/timeline'
@@ -259,7 +261,7 @@ async def test_timeline_cursor_survives_changes_before_boundary(context, order, 
             await session.delete(boundary)
         else:
             earlier = base - timedelta(days=1) if order == 'oldest' else base + timedelta(days=3)
-            session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=boundary.user_id, tree_id=boundary.tree_id, image_object_key='unused', scanned_at=earlier))
+            session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=boundary.user_id, tree_id=boundary.tree_id, image_path='unused', scanned_at=earlier))
         await session.commit()
     second = (await client.get(path, params={'page_size': 1, 'order': order, 'cursor': cursor}, headers=headers[0])).json()
     assert second['items'][0]['id'] == str(expected[1])
@@ -274,7 +276,7 @@ async def test_timeline_cursor_ties_validation_and_exhaustion(context):
         existing = await session.get(Scan, scan_id)
         ids = [scan_id, uuid.uuid4(), uuid.uuid4()]
         for item in ids[1:]:
-            session.add(Scan(id=item, client_id=uuid.uuid4(), user_id=existing.user_id, tree_id=existing.tree_id, image_object_key='unused', scanned_at=existing.scanned_at))
+            session.add(Scan(id=item, client_id=uuid.uuid4(), user_id=existing.user_id, tree_id=existing.tree_id, image_path='unused', scanned_at=existing.scanned_at))
         await session.commit()
     path = f'/v1/trees/{tree}/timeline'
     for order in ('oldest', 'newest'):

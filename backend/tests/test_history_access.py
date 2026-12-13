@@ -9,6 +9,8 @@ from app.main import app
 from app.models import Scan
 from tests.test_scans_api import create_test_database, scan_user, SessionLocal, request_headers, image_upload
 
+from .support import grant_pro
+
 
 @pytest.mark.asyncio
 async def test_old_history_is_hidden_but_preserved_and_reappears_for_active_pro(scan_user, tmp_path):
@@ -33,8 +35,8 @@ async def test_old_history_is_hidden_but_preserved_and_reappears_for_active_pro(
         assert duplicate.json()['detail'] == 'HISTORY_UPGRADE_REQUIRED'
         async with SessionLocal() as session:
             saved_user = await session.get(type(user), user.id)
-            saved_user.plan = 'pro'
-            saved_user.pro_expires_at = datetime.now(timezone.utc) + timedelta(days=1)
+            # PRO is derived from an unrevoked subscription row.
+            await grant_pro(session, saved_user, days=1)
             await session.commit()
         assert (await client.get('/v1/scans', headers=headers)).json()['total'] == 1
         assert (await client.get(f'/v1/scans/{scan.id}', headers=headers)).status_code == 200
@@ -64,11 +66,13 @@ def test_visibility_exact_cutoff_and_expired_pro(monkeypatch):
         def now(cls, tz=None):
             return now
     monkeypatch.setattr(scans, 'datetime', FrozenDateTime)
-    user = User(plan='free')
+    user = User()
     scan = Scan(scanned_at=now - timedelta(days=7))
     assert scans.history_visible(scan, user)
     scan.scanned_at -= timedelta(microseconds=1)
     assert not scans.history_visible(scan, user)
-    user.plan = 'pro'
-    user.pro_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    # PRO comes from an unrevoked subscription end date, so set the runtime field.
+    user.pro_until = datetime.now(timezone.utc) + timedelta(days=1)
+    assert scans.history_visible(scan, user)
+    user.pro_until = datetime.now(timezone.utc) - timedelta(seconds=1)
     assert not scans.history_visible(scan, user)

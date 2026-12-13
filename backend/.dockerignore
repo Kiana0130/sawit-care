@@ -1,11 +1,15 @@
-backend/.venv
-backend/.env
-backend/__pycache__
-backend/**/__pycache__
-backend/.pytest_cache
-backend/.mypy_cache
-backend/.ruff_cache
+# Build context is backend/, so patterns are relative to it.
+.venv
+.env
+.env.*
+!.env.example
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+uploads
+tests
 .git
 .gitignore
-node_modules
-.expo

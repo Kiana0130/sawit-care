@@ -5,13 +5,16 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.main import app
-from app.models import Scan, User
+from app.models import Scan, Subscription, User
+
+from .support import grant_pro
 
 
 @pytest_asyncio.fixture
@@ -25,10 +28,11 @@ async def report_context():
             yield session
     previous = app.dependency_overrides.get(get_db)
     app.dependency_overrides[get_db] = override
-    user = User(id=uuid4(), name='Petani', email='report@example.com', password_hash='unused', plan='pro', pro_expires_at=datetime.now(timezone.utc) + timedelta(days=1))
+    user = User(id=uuid4(), name='Petani', email='report@example.com', password_hash='unused')
     async with sessions() as session:
         session.add(user)
-        session.add(Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, image_object_key='unused', status='pending', scanned_at=datetime(2026, 1, 1, 16, tzinfo=timezone.utc)))
+        await grant_pro(session, user)
+        session.add(Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, image_path='unused', status='pending', scanned_at=datetime(2026, 1, 1, 16, tzinfo=timezone.utc)))
         await session.commit()
     try:
         yield sessions, user, {'Authorization': f'Bearer {create_access_token(str(user.id))}'}
@@ -59,8 +63,9 @@ async def test_report_enforces_authentication_and_active_pro(report_context):
         url = '/v1/reports/pdf?start_date=2026-01-02&end_date=2026-01-02'
         assert (await client.get(url)).status_code == 401
         async with sessions() as session:
-            stored = await session.get(User, user.id)
-            stored.pro_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+            # PRO is derived from subscriptions, so ending the period removes access.
+            subscription = await session.scalar(select(Subscription).where(Subscription.user_id == user.id))
+            subscription.end_date = datetime.now(timezone.utc) - timedelta(seconds=1)
             await session.commit()
         assert (await client.get(url, headers=headers)).status_code == 403
 
@@ -71,7 +76,7 @@ async def test_report_rejects_more_than_scan_limit(report_context, monkeypatch):
     monkeypatch.setattr(reports, 'MAX_REPORT_SCANS', 1, raising=False)
     sessions, user, headers = report_context
     async with sessions() as session:
-        session.add(Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, image_object_key='unused', status='pending', scanned_at=datetime(2026, 1, 1, 17, tzinfo=timezone.utc)))
+        session.add(Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, image_path='unused', status='pending', scanned_at=datetime(2026, 1, 1, 17, tzinfo=timezone.utc)))
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         response = await client.get('/v1/reports/pdf?start_date=2026-01-02&end_date=2026-01-02', headers=headers)
@@ -82,13 +87,14 @@ async def test_report_rejects_more_than_scan_limit(report_context, monkeypatch):
 @pytest.mark.asyncio
 async def test_report_contains_only_owners_scans_in_wita_interval(report_context):
     sessions, user, headers = report_context
-    other = User(id=uuid4(), name='Other', email='other-report@example.com', password_hash='unused', plan='pro', pro_expires_at=datetime.now(timezone.utc) + timedelta(days=1))
+    other = User(id=uuid4(), name='Other', email='other-report@example.com', password_hash='unused')
     ids = [uuid4() for _ in range(5)]
     times = [datetime(2026, 1, 1, 15, 59, 59, tzinfo=timezone.utc), datetime(2026, 1, 1, 16, tzinfo=timezone.utc), datetime(2026, 1, 2, 15, 59, 59, tzinfo=timezone.utc), datetime(2026, 1, 2, 16, tzinfo=timezone.utc), datetime(2026, 1, 1, 17, tzinfo=timezone.utc)]
     async with sessions() as session:
         session.add(other)
+        await grant_pro(session, other)
         for i, timestamp in enumerate(times):
-            session.add(Scan(id=ids[i], client_id=uuid4(), user_id=other.id if i == 4 else user.id, image_object_key='unused', status='pending', scanned_at=timestamp))
+            session.add(Scan(id=ids[i], client_id=uuid4(), user_id=other.id if i == 4 else user.id, image_path='unused', status='pending', scanned_at=timestamp))
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         response = await client.get('/v1/reports/pdf?start_date=2026-01-02&end_date=2026-01-02', headers=headers)

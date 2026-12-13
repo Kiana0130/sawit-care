@@ -15,6 +15,8 @@ from app.core.security import create_access_token
 from app.main import app
 from app.models import Scan, Tree, User
 
+from .support import grant_pro
+
 
 @pytest_asyncio.fixture
 async def context():
@@ -27,10 +29,12 @@ async def context():
             yield session
     previous = app.dependency_overrides.get(get_db)
     app.dependency_overrides[get_db] = override
-    user = User(id=uuid4(), name='User', email='locations@example.com', password_hash='unused', plan='pro', pro_expires_at=datetime.now(timezone.utc) + timedelta(days=1))
+    user = User(id=uuid4(), name='User', email='locations@example.com', password_hash='unused')
     tree = Tree(id=uuid4(), user_id=user.id, name='Blok Timur', latitude=-1.23456, longitude=116.78901)
     async with sessions() as session:
-        session.add_all([user, tree, Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, tree_id=tree.id, image_object_key='unused', status='pending', scanned_at=datetime(2026, 1, 1, 16, tzinfo=timezone.utc))])
+        session.add_all([user, tree])
+        await grant_pro(session, user)
+        session.add(Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, tree_id=tree.id, image_path='unused', status='pending', scanned_at=datetime(2026, 1, 1, 16, tzinfo=timezone.utc)))
         await session.commit()
     try:
         yield {'Authorization': f'Bearer {create_access_token(str(user.id))}'}

@@ -52,3 +52,30 @@ class TokenResponse(BaseModel):
 class AuthResponse(BaseModel):
     user: UserResponse
     tokens: TokenResponse
+
+
+class RegisterResponse(BaseModel):
+    """Registration no longer signs the user in: the address must be confirmed first."""
+
+    email: EmailStr
+    email_verified: bool = False
+    verification_sent: bool
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+
+
+class ResendVerificationRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).lower()
+
+
+class SimpleMessage(BaseModel):
+    message: str

@@ -1,6 +1,10 @@
 from app.models.entities import (
     ConditionClass,
     DailyScanUsage,
+    EmailVerificationToken,
+    Payment,
+    PhotoCleanupJob,
+    ProgressRecord,
     RefreshToken,
     Scan,
     Subscription,
@@ -13,6 +17,10 @@ from app.models.entities import (
 __all__ = [
     "ConditionClass",
     "DailyScanUsage",
+    "EmailVerificationToken",
+    "Payment",
+    "PhotoCleanupJob",
+    "ProgressRecord",
     "RefreshToken",
     "Scan",
     "Subscription",

@@ -22,7 +22,7 @@ async def test_review_lists_only_unresolved_orders_with_bounded_cursor_and_no_mu
             user = User(id=uuid.uuid4(), name='private name', email='private@example.test', password_hash='secret')
             db.add(user)
             for order, status in [('a', 'created'), ('b', 'checkout_uncertain'), ('c', 'pending'), ('d', 'settlement'), ('e', 'review_required')]:
-                db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, status=status, amount=25000, redirect_url='https://secret.example/token'))
+                db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, transaction_status=status, gross_amount=25000, redirect_url='https://secret.example/token'))
             await db.commit()
         first = await review_orders(sessions, limit=2)
         assert [item['order_id'] for item in first['orders']] == ['a', 'b']
@@ -32,7 +32,7 @@ async def test_review_lists_only_unresolved_orders_with_bounded_cursor_and_no_mu
         assert [item['order_id'] for item in second['orders']] == ['c', 'e']
         assert second['resume_after'] is None
         async with sessions() as db:
-            assert [(p.order_id, p.status) for p in (await db.scalars(select(Payment).order_by(Payment.order_id))).all()] == [('a', 'created'), ('b', 'checkout_uncertain'), ('c', 'pending'), ('d', 'settlement'), ('e', 'review_required')]
+            assert [(p.order_id, p.transaction_status) for p in (await db.scalars(select(Payment).order_by(Payment.order_id))).all()] == [('a', 'created'), ('b', 'checkout_uncertain'), ('c', 'pending'), ('d', 'settlement'), ('e', 'review_required')]
             assert (await db.scalars(select(Subscription))).all() == []
     finally:
         await engine.dispose()

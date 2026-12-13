@@ -7,6 +7,8 @@ from app.api import payments
 from app.core.config import settings
 from app.models import User
 from app.models.entities import Payment, Subscription
+
+from .support import pro_end
 from tests.test_payments import payment_client
 
 
@@ -19,7 +21,7 @@ async def test_unstarted_order_never_grants_on_provider_success(payment_client, 
     client, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='unstarted', status='created', amount=25000))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='unstarted', transaction_status='created', gross_amount=25000))
         await db.commit()
 
     async def provider(method, url, body=None):
@@ -31,9 +33,9 @@ async def test_unstarted_order_never_grants_on_provider_success(payment_client, 
     assert response.json()['detail'] == 'PAYMENT_TERMINAL_REVIEW_REQUIRED'
     async with sessions() as db:
         payment = await db.scalar(select(Payment))
-        assert payment.status == 'review_required'
+        assert payment.transaction_status == 'review_required'
         client_id = str(payment.client_id)
-        assert (await db.scalar(select(User))).pro_expires_at is None
+        assert await pro_end(db, (await db.scalar(select(User))).id) is None
         assert await db.scalar(select(Subscription)) is None
     assert (await client.post('/v1/payments', json={'client_id': client_id})).status_code == 409
     assert (await client.post('/v1/payments', json={'client_id': str(uuid.uuid4())})).status_code == 409

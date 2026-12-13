@@ -11,7 +11,9 @@ import pytest
 def test_container_requires_explicit_trusted_proxy(tmp_path, trusted, expected):
     dockerfile = (Path(__file__).resolve().parents[1] / 'Dockerfile').read_text()
     command = json.loads(next(line[4:] for line in dockerfile.splitlines() if line.startswith('CMD ')))
-    for name in ('alembic', 'uvicorn'):
+    # The entrypoint chains migrations and seeds before uvicorn, so every
+    # executable it calls must be stubbed or the test would touch a real database.
+    for name in ('alembic', 'python', 'uvicorn'):
         executable = tmp_path / name
         executable.write_text('#!/bin/sh\n' + ('printf "%s\\n" "$@"\n' if name == 'uvicorn' else 'exit 0\n'))
         executable.chmod(0o755)

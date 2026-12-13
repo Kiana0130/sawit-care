@@ -7,6 +7,8 @@ from app.api import payments
 from app.core.config import settings
 from app.models import User
 from app.models.entities import Payment, Subscription
+
+from .support import pro_end
 from tests.test_payments import payment_client
 
 
@@ -23,7 +25,7 @@ async def test_terminal_success_conflict_is_durable_visible_and_blocks_replaceme
     client_id = uuid.uuid4()
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=client_id, order_id='conflict-order', status=terminal, amount=25000, redirect_url='https://app.sandbox.midtrans.com/old'))
+        db.add(Payment(user_id=user.id, client_id=client_id, order_id='conflict-order', transaction_status=terminal, gross_amount=25000, redirect_url='https://app.sandbox.midtrans.com/old'))
         await db.commit()
 
     async def provider(method, url, body=None):
@@ -42,6 +44,6 @@ async def test_terminal_success_conflict_is_durable_visible_and_blocks_replaceme
     assert response.status_code == 409
     assert response.json()['detail'] == 'PAYMENT_CHECKOUT_UNRESOLVED'
     async with sessions() as db:
-        assert (await db.scalar(select(Payment))).status == 'review_required'
-        assert (await db.scalar(select(User))).pro_expires_at is None
+        assert (await db.scalar(select(Payment))).transaction_status == 'review_required'
+        assert await pro_end(db, (await db.scalar(select(User))).id) is None
         assert await db.scalar(select(Subscription)) is None

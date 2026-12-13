@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.main import app
-from app.models import User
+from app.models import Subscription, User
+
+from .support import pro_end
 
 
 @pytest_asyncio.fixture
@@ -18,7 +20,7 @@ async def payment_client(tmp_path):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with sessions() as session:
-        user = User(id=uuid.uuid4(), name="Farmer", email="farmer@example.com", password_hash="unused", plan="free")
+        user = User(id=uuid.uuid4(), name="Farmer", email="farmer@example.com", password_hash="unused")
         session.add(user)
         await session.commit()
     async def override():
@@ -110,7 +112,7 @@ async def test_owner_cannot_reconcile_another_users_order(payment_client, monkey
     async with sessions() as session:
         other = User(id=uuid.uuid4(), name="Other", email="other@example.com", password_hash="unused")
         session.add(other)
-        session.add(Payment(user_id=other.id, client_id=uuid.uuid4(), order_id="other-order", status="pending"))
+        session.add(Payment(user_id=other.id, client_id=uuid.uuid4(), order_id="other-order", transaction_status="pending"))
         await session.commit()
     assert (await client.get("/v1/payments/other-order")).status_code == 404
 
@@ -148,7 +150,7 @@ async def test_snap_checkout_before_payment_selection_returns_pending_on_provide
     async with sessions() as session:
         from sqlalchemy import select
         user = await session.scalar(select(User))
-        session.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="pending-order", status="pending", redirect_url="https://app.sandbox.midtrans.com/snap/v2/test"))
+        session.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="pending-order", transaction_status="pending", redirect_url="https://app.sandbox.midtrans.com/snap/v2/test"))
         await session.commit()
     original = httpx.AsyncClient.send
     async def send(self, request, **kwargs):
@@ -174,7 +176,7 @@ async def test_full_refund_removes_only_its_overlapping_grant(payment_client, mo
     async with sessions() as session:
         user = await session.scalar(select(User))
         for order in ("order-one", "order-two"):
-            session.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, status="pending"))
+            session.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=order, transaction_status="pending"))
         await session.commit()
     states = {"order-one": "settlement", "order-two": "settlement"}
     async def request(method, url, body=None):
@@ -185,8 +187,8 @@ async def test_full_refund_removes_only_its_overlapping_grant(payment_client, mo
         assert (await client.get(f"/v1/payments/{order}")).status_code == 200
     async def expiry():
         async with sessions() as session:
-            value = (await session.scalar(select(User))).pro_expires_at
-            return value.replace(tzinfo=timezone.utc) if value and value.tzinfo is None else value
+            user = await session.scalar(select(User))
+            return await pro_end(session, user.id)
     before = await expiry()
     states["order-one"] = "refund"
     assert (await client.get("/v1/payments/order-one")).status_code == 200
@@ -204,13 +206,13 @@ async def test_partial_refund_does_not_regrant_consumed_time_or_accept_stale_set
     from sqlalchemy import select
     from app.api import payments
     from app.core.config import settings
-    from app.models.entities import Payment, PaymentGrant
+    from app.models.entities import Payment, Subscription
     monkeypatch.setattr(settings, "midtrans_server_key", "test")
     monkeypatch.setattr(settings, "midtrans_signature_key", "test")
     client, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add_all([Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=o, status="pending") for o in ("first", "second")])
+        db.add_all([Payment(user_id=user.id, client_id=uuid.uuid4(), order_id=o, transaction_status="pending") for o in ("first", "second")])
         await db.commit()
     states = {"first": "settlement", "second": "settlement"}
     async def request(method, url, body=None):
@@ -220,24 +222,22 @@ async def test_partial_refund_does_not_regrant_consumed_time_or_accept_stale_set
     for order in states:
         assert (await client.get(f"/v1/payments/{order}")).status_code == 200
     async with sessions() as db:
-        for grant in (await db.scalars(select(PaymentGrant))).all():
-            grant.starts_at -= timedelta(days=10)
-            grant.ends_at -= timedelta(days=10)
-        user = await db.scalar(select(User))
-        user.pro_expires_at -= timedelta(days=10)
+        for grant in (await db.scalars(select(Subscription))).all():
+            grant.start_date -= timedelta(days=10)
+            grant.end_date -= timedelta(days=10)
         await db.commit()
     states["first"] = "partial_refund"
     assert (await client.get("/v1/payments/first")).status_code == 200
     async with sessions() as db:
-        expiry = (await db.scalar(select(User))).pro_expires_at.replace(tzinfo=timezone.utc)
+        expiry = (await pro_end(db, (await db.scalar(select(User))).id)).replace(tzinfo=timezone.utc)
         assert timedelta(days=29, seconds=86390) < expiry - datetime.now(timezone.utc) < timedelta(days=30)
-        assert sum(g.revoked_at is not None for g in (await db.scalars(select(PaymentGrant))).all()) == 1
+        assert sum(g.revoked_at is not None for g in (await db.scalars(select(Subscription))).all()) == 1
     states["first"] = "settlement"
     response = await client.get("/v1/payments/first")
     assert response.status_code == 409
     assert response.json()["detail"] == "PAYMENT_TERMINAL_REVIEW_REQUIRED"
     async with sessions() as db:
-        assert (await db.scalar(select(User))).pro_expires_at.replace(tzinfo=timezone.utc) == expiry
+        assert (await pro_end(db, (await db.scalar(select(User))).id)).replace(tzinfo=timezone.utc) == expiry
 
 
 @pytest.mark.asyncio
@@ -253,8 +253,15 @@ async def test_refund_preserves_legacy_baseline(payment_client, monkeypatch):
     baseline = datetime.now(timezone.utc) + timedelta(days=50)
     async with sessions() as db:
         user = await db.scalar(select(User))
-        user.plan, user.pro_expires_at = "pro", baseline
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="legacy-baseline", status="pending"))
+        # A pre-existing paid period stands in for the old "legacy baseline": a
+        # chargeback of the new payment must not remove time already owned.
+        legacy = Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="legacy-period",
+                         gross_amount=25000, transaction_status="settlement", paid_at=datetime.now(timezone.utc))
+        db.add(legacy)
+        await db.flush()
+        db.add(Subscription(user_id=user.id, payment_id=legacy.id,
+                            start_date=datetime.now(timezone.utc), end_date=baseline))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="legacy-baseline", transaction_status="pending"))
         await db.commit()
     state = "settlement"
     async def request(method, url, body=None):
@@ -265,8 +272,7 @@ async def test_refund_preserves_legacy_baseline(payment_client, monkeypatch):
     assert (await client.get("/v1/payments/legacy-baseline")).status_code == 200
     async with sessions() as db:
         user = await db.scalar(select(User))
-        assert user.pro_expires_at.replace(tzinfo=timezone.utc) == baseline
-        assert user.entitlement_baseline_at.replace(tzinfo=timezone.utc) == baseline
+        assert (await pro_end(db, user.id)).replace(tzinfo=timezone.utc) == baseline
 
 
 @pytest.mark.asyncio
@@ -284,13 +290,13 @@ async def test_contradictory_success_never_grants(payment_client, monkeypatch, s
     from sqlalchemy import select
     from app.api import payments
     from app.core.config import settings
-    from app.models.entities import Payment, PaymentGrant
+    from app.models.entities import Payment, Subscription
     monkeypatch.setattr(settings, "midtrans_server_key", "test")
     monkeypatch.setattr(settings, "midtrans_signature_key", "test")
     client, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="invalid", status="pending"))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="invalid", transaction_status="pending"))
         await db.commit()
     async def request(method, url, body=None):
         return {"order_id": "invalid", "gross_amount": "25000.00", "transaction_status": state, "status_code": code, "fraud_status": fraud}
@@ -300,9 +306,9 @@ async def test_contradictory_success_never_grants(payment_client, monkeypatch, s
     assert response.json()["detail"] == "PAYMENT_STATUS_INVALID"
     async with sessions() as db:
         user = await db.scalar(select(User))
-        assert user.plan == "free" and user.pro_expires_at is None
-        assert await db.scalar(select(PaymentGrant)) is None
-        assert (await db.scalar(select(Payment))).status == "pending"
+        assert await pro_end(db, user.id) is None
+        assert await db.scalar(select(Subscription)) is None
+        assert (await db.scalar(select(Payment))).transaction_status == "pending"
 
 
 @pytest.mark.asyncio
@@ -311,13 +317,13 @@ async def test_valid_provider_success_grants(payment_client, monkeypatch, state,
     from sqlalchemy import select
     from app.api import payments
     from app.core.config import settings
-    from app.models.entities import Payment, PaymentGrant
+    from app.models.entities import Payment, Subscription
     monkeypatch.setattr(settings, "midtrans_server_key", "test")
     monkeypatch.setattr(settings, "midtrans_signature_key", "test")
     client, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="valid", status="pending"))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="valid", transaction_status="pending"))
         await db.commit()
     async def request(method, url, body=None):
         result = {"order_id": "valid", "gross_amount": "25000.00", "transaction_status": state,
@@ -332,8 +338,8 @@ async def test_valid_provider_success_grants(payment_client, monkeypatch, state,
     assert response.json()["status"] == state
     async with sessions() as db:
         user = await db.scalar(select(User))
-        assert user.plan == "pro" and user.pro_expires_at is not None
-        assert await db.scalar(select(PaymentGrant)) is not None
+        assert await pro_end(db, user.id) is not None
+        assert await db.scalar(select(Subscription)) is not None
 
 
 @pytest.mark.asyncio
@@ -346,13 +352,13 @@ async def test_invalid_provider_fields_never_grant(payment_client, monkeypatch, 
     from sqlalchemy import select
     from app.api import payments
     from app.core.config import settings
-    from app.models.entities import Payment, PaymentGrant
+    from app.models.entities import Payment, Subscription
     monkeypatch.setattr(settings, "midtrans_server_key", "test")
     monkeypatch.setattr(settings, "midtrans_signature_key", "test")
     client, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="invalid-fields", status="pending"))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="invalid-fields", transaction_status="pending"))
         await db.commit()
     async def request(method, url, body=None):
         return {"order_id": "invalid-fields", "gross_amount": "25000.00", "transaction_status": "settlement", "status_code": "200", **changes}
@@ -361,8 +367,8 @@ async def test_invalid_provider_fields_never_grant(payment_client, monkeypatch, 
     assert response.status_code == 503
     assert response.json()["detail"] == "PAYMENT_STATUS_INVALID"
     async with sessions() as db:
-        assert (await db.scalar(select(User))).pro_expires_at is None
-        assert await db.scalar(select(PaymentGrant)) is None
+        assert await pro_end(db, (await db.scalar(select(User))).id) is None
+        assert await db.scalar(select(Subscription)) is None
 
 
 @pytest.mark.asyncio
@@ -371,13 +377,13 @@ async def test_signed_webhook_rejects_contradictory_gateway_status(payment_clien
     from sqlalchemy import select
     from app.api import payments
     from app.core.config import settings
-    from app.models.entities import Payment, PaymentGrant
+    from app.models.entities import Payment, Subscription
     monkeypatch.setattr(settings, "midtrans_server_key", "test")
     monkeypatch.setattr(settings, "midtrans_signature_key", "test")
     client, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="webhook-invalid", status="pending"))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="webhook-invalid", transaction_status="pending"))
         await db.commit()
     async def request(method, url, body=None):
         return {"order_id": "webhook-invalid", "gross_amount": "25000.00", "transaction_status": "settlement", "status_code": "202"}
@@ -387,8 +393,8 @@ async def test_signed_webhook_rejects_contradictory_gateway_status(payment_clien
     assert response.status_code == 503
     assert response.json()["detail"] == "PAYMENT_STATUS_INVALID"
     async with sessions() as db:
-        assert (await db.scalar(select(User))).pro_expires_at is None
-        assert await db.scalar(select(PaymentGrant)) is None
+        assert await pro_end(db, (await db.scalar(select(User))).id) is None
+        assert await db.scalar(select(Subscription)) is None
 
 
 @pytest.mark.asyncio
@@ -452,7 +458,7 @@ async def test_recovery_pending_without_redirect_stays_blocked_on_later_404(paym
     client_id = uuid.uuid4()
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=client_id, order_id="recover-pending", status="checkout_uncertain"))
+        db.add(Payment(user_id=user.id, client_id=client_id, order_id="recover-pending", transaction_status="checkout_uncertain"))
         await db.commit()
     state = "pending"
     async def request(method, url, body=None):
@@ -481,7 +487,7 @@ async def test_concurrent_takeover_of_created_payment_sends_one_snap_request(pay
     release = asyncio.Event()
     original_commit = AsyncSession.commit
     async def commit(session):
-        first = any(isinstance(item, Payment) and item.status == "created" for item in session.new)
+        first = any(isinstance(item, Payment) and item.transaction_status == "created" for item in session.new)
         await original_commit(session)
         if first:
             created.set()
@@ -508,13 +514,13 @@ async def test_settlement_reversed_to_deny_revokes_grant_and_stale_success_canno
     from sqlalchemy import select
     from app.api import payments
     from app.core.config import settings
-    from app.models.entities import Payment, PaymentGrant
+    from app.models.entities import Payment, Subscription
     monkeypatch.setattr(settings, "midtrans_server_key", "test")
     monkeypatch.setattr(settings, "midtrans_signature_key", "test")
     client, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="reversal-deny", status="pending"))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id="reversal-deny", transaction_status="pending"))
         await db.commit()
     state = "settlement"
     async def request(method, url, body=None):
@@ -525,9 +531,10 @@ async def test_settlement_reversed_to_deny_revokes_grant_and_stale_success_canno
     response = await client.get("/v1/payments/reversal-deny")
     assert response.json()["status"] == "deny"
     async with sessions() as db:
-        grant = await db.scalar(select(PaymentGrant))
+        grant = await db.scalar(select(Subscription))
         assert grant.revoked_at is not None
-        assert (await db.scalar(select(User))).pro_expires_at == grant.revoked_at
+        # A revoked period grants nothing, so the account is free again.
+        assert await pro_end(db, (await db.scalar(select(User))).id) is None
     state = "settlement"
     conflict = await client.get("/v1/payments/reversal-deny")
     assert conflict.status_code == 409
@@ -560,7 +567,7 @@ async def test_checkout_intent_recovered_before_sender_relocks_never_posts(payme
     committed, resume = asyncio.Event(), asyncio.Event()
     original_commit = AsyncSession.commit
     async def commit(db):
-        pause = any(isinstance(item, Payment) and item.status == "checkout_uncertain" for item in db.dirty)
+        pause = any(isinstance(item, Payment) and item.transaction_status == "checkout_uncertain" for item in db.dirty)
         await original_commit(db)
         if pause:
             committed.set()

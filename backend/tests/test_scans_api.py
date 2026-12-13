@@ -17,6 +17,8 @@ from app.core.security import create_access_token
 from app.main import app
 from app.models import DailyScanUsage, ConditionClass, RefreshToken, Scan, User
 
+from .support import grant_pro, make_user
+
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite://")
 engine = create_async_engine(TEST_DATABASE_URL, poolclass=StaticPool, pool_pre_ping=True)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
@@ -62,9 +64,8 @@ def image_upload(client_id: str, image: bytes | None = None):
 async def scan_user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from app.api import scans as scan_api
     monkeypatch.setattr(scan_api, "SCAN_STORAGE_DIR", tmp_path)
-    user = User(id=uuid.uuid4(), name="Test Farmer", email=f"farmer-{uuid.uuid4()}@example.com", password_hash="not-used", plan="free")
     async with SessionLocal() as session:
-        session.add(user)
+        user = await make_user(session, plan="free")
         await session.commit()
     return user, create_access_token(str(user.id))
 
@@ -146,7 +147,7 @@ async def test_duplicate_client_id_does_not_count_twice(scan_user):
 @pytest.mark.asyncio
 async def test_recover_scan_by_client_id_is_authenticated_and_account_scoped(scan_user):
     user, token = scan_user
-    other = User(id=uuid.uuid4(), name="Other", email=f"other-{uuid.uuid4()}@example.com", password_hash="not-used", plan="free")
+    other = User(id=uuid.uuid4(), name="Other", email=f"other-{uuid.uuid4()}@example.com", password_hash="not-used")
     async with SessionLocal() as session:
         session.add(other)
         await session.commit()
@@ -224,8 +225,8 @@ async def test_pro_user_does_not_have_free_scan_limit(scan_user):
     async with SessionLocal() as session:
         stored_user = await session.get(User, user.id)
         assert stored_user is not None
-        stored_user.plan = "pro"
-        stored_user.pro_expires_at = datetime.now(timezone.utc) + timedelta(days=30)
+        # PRO is derived from an unrevoked subscription, not a user column.
+        await grant_pro(session, stored_user, days=30)
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         for _ in range(6):
@@ -322,8 +323,8 @@ async def test_history_range_filters_wita_before_pagination(scan_user):
     user, token = scan_user
     async with SessionLocal() as session:
         user_db = await session.get(User, user.id)
-        user_db.plan = "pro"
-        user_db.pro_expires_at = datetime.now(timezone.utc) + timedelta(days=30)
+        assert user_db is not None
+        await grant_pro(session, user_db, days=30)
         for hour in (15, 16, 17):
             session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, status="pending", image_path="unused", scanned_at=datetime(2026, 5, 1, hour, tzinfo=timezone.utc)))
         await session.commit()

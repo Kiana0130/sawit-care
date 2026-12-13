@@ -6,6 +6,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from typing import Annotated
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import attach_entitlement, effective_plan, get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.models import DailyScanUsage, Scan, User
 from app.models.entities import ConditionClass
@@ -23,11 +25,17 @@ from app.services.image_quality import quality_reasons
 router = APIRouter(prefix="/scans", tags=["scans"])
 logger = logging.getLogger(__name__)
 dashboard_router = APIRouter(prefix="/dashboard", tags=["dashboard"])
-SCAN_STORAGE_DIR = Path(os.getenv("SCAN_STORAGE_DIR", str(Path(__file__).resolve().parents[2] / "uploads" / "scans")))
+# settings.scan_storage_dir lets a deployment point at a persistent volume;
+# SCAN_STORAGE_DIR stays supported for tests that monkeypatch it.
+SCAN_STORAGE_DIR = Path(settings.scan_storage_dir or os.getenv("SCAN_STORAGE_DIR") or Path(__file__).resolve().parents[2] / "uploads" / "scans")
 ALLOWED_CONTENT_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_IMAGE_SIDE = 2048
 WITA = ZoneInfo("Asia/Makassar")
+# SRS 1.3.2: a class is only reported when the model reaches this confidence.
+CONFIDENCE_THRESHOLD = 75
+# SRS 1.3.4: the free plan allows this many scans per WITA day.
+FREE_DAILY_SCAN_LIMIT = 5
 
 
 def serialize_scan(scan: Scan) -> dict:
@@ -38,7 +46,10 @@ def serialize_scan(scan: Scan) -> dict:
         "disease": condition.name if condition else None,
         "category": condition.category if condition else None,
         "treatment": condition.treatment if condition else None,
-        "confidence": float(scan.confidence) if scan.confidence is not None else None,
+        # Only a determined class has a meaningful confidence. The raw score of an
+        # undetermined scan is kept in the database for calibration, but exposing
+        # it would read as "45% confident that it is undetermined" (NFR-7).
+        "confidence": float(scan.confidence) if condition is not None and scan.confidence is not None else None,
         "result_status": scan.result_status,
         "image_url": None,
         "scanned_at": scan.scanned_at.isoformat(),
@@ -98,11 +109,23 @@ async def _record_progress(session: AsyncSession, tree_id: UUID, scan: Scan) -> 
     """
     from app.models.entities import ProgressRecord
 
+    # Only scans that precede this one in time can be its "previous". A scan may be
+    # linked to a tree long after it was taken, and comparing against a newer scan
+    # would report the trend backwards.
     previous = await session.scalar(
-        select(Scan).where(Scan.tree_id == tree_id, Scan.id != scan.id)
-        .order_by(Scan.scanned_at.desc(), Scan.id.desc()).limit(1)
+        select(Scan).where(
+            Scan.tree_id == tree_id,
+            Scan.id != scan.id,
+            or_(Scan.scanned_at < scan.scanned_at,
+                and_(Scan.scanned_at == scan.scanned_at, Scan.id < scan.id)),
+        ).order_by(Scan.scanned_at.desc(), Scan.id.desc()).limit(1)
     )
     if previous is None:
+        return
+    # "Belum dapat ditentukan" is the absence of a diagnosis, not evidence of a
+    # worsening tree. Comparing against it would invent a trend (NFR-7 forbids
+    # claiming a condition that the model could not determine).
+    if previous.status == "pending" or scan.status == "pending":
         return
     def healthy(item: Scan) -> bool:
         return item.status == "healthy"
@@ -112,6 +135,16 @@ async def _record_progress(session: AsyncSession, tree_id: UUID, scan: Scan) -> 
         trend = "IMPROVING"
     else:
         trend = "WORSENING"
+    # Re-linking a scan must not append a second pair for the same comparison.
+    already = await session.scalar(
+        select(ProgressRecord.id).where(
+            ProgressRecord.tree_id == tree_id,
+            ProgressRecord.previous_scan_id == previous.id,
+            ProgressRecord.current_scan_id == scan.id,
+        )
+    )
+    if already is not None:
+        return
     session.add(ProgressRecord(
         tree_id=tree_id, previous_scan_id=previous.id, current_scan_id=scan.id, trend=trend,
     ))
@@ -139,17 +172,31 @@ async def _lock_daily_usage(session: AsyncSession, user_id: UUID, today: date) -
 async def dashboard_summary(
     current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db),
 ):
-    query = select(Scan).where(Scan.user_id == current_user.id)
+    filters = [Scan.user_id == current_user.id]
     if effective_plan(current_user) != "pro":
-        query = query.where(Scan.scanned_at >= datetime.now(timezone.utc) - timedelta(days=7))
-    scans = list((await session.scalars(query)).all())
+        filters.append(Scan.scanned_at >= datetime.now(timezone.utc) - timedelta(days=7))
+    # Aggregated in SQL: loading every scan into memory would not scale once a PRO
+    # account has thousands of records.
+    total, healthy, sick, pending = (await session.execute(
+        select(
+            func.count(Scan.id),
+            func.count(Scan.id).filter(Scan.status == "healthy"),
+            func.count(Scan.id).filter(Scan.status == "sick"),
+            func.count(Scan.id).filter(Scan.status == "pending"),
+        ).where(*filters)
+    )).one()
+    last_updated_at = await session.scalar(select(func.max(Scan.scanned_at)).where(*filters))
+    # Trees that currently hold at least one scan classified as sick.
+    sick_tree_count = await session.scalar(
+        select(func.count(func.distinct(Scan.tree_id))).where(*filters, Scan.status == "sick", Scan.tree_id.is_not(None))
+    ) or 0
     return {
-        "total_scans": len(scans),
-        "healthy_scans": sum(scan.status == "healthy" for scan in scans),
-        "sick_scans": sum(scan.status == "sick" for scan in scans),
-        "pending_scans": sum(scan.status == "pending" for scan in scans),
-        "sick_tree_count": 0,
-        "last_updated_at": max((scan.scanned_at for scan in scans), default=None),
+        "total_scans": total,
+        "healthy_scans": healthy,
+        "sick_scans": sick,
+        "pending_scans": pending,
+        "sick_tree_count": sick_tree_count,
+        "last_updated_at": last_updated_at,
     }
 
 
@@ -161,7 +208,7 @@ async def get_scan_quota(
     used = await session.scalar(select(DailyScanUsage.scan_count).where(
         DailyScanUsage.user_id == current_user.id, DailyScanUsage.usage_date == today,
     )) or 0
-    limit = None if effective_plan(current_user) == "pro" else 5
+    limit = None if effective_plan(current_user) == "pro" else FREE_DAILY_SCAN_LIMIT
     return {
         "date": today.isoformat(), "plan": effective_plan(current_user),
         "limit": limit, "used": used,
@@ -172,9 +219,13 @@ async def get_scan_quota(
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_scan(
     client_id: UUID = Form(...), image: UploadFile = File(...),
-    condition_code: str | None = Form(None, max_length=50),
-    confidence: float | None = Form(None, ge=0, le=100),
-    model2_version: str | None = Form(None, max_length=50),
+    # Annotated with a real None default: a bare ``Form(None)`` default leaves the
+    # FastAPI sentinel object in place when the endpoint is called directly, and
+    # that sentinel is truthy, so it would be queried as a condition code.
+    condition_code: Annotated[str | None, Form(max_length=50)] = None,
+    confidence: Annotated[float | None, Form(ge=0, le=100)] = None,
+    model1_version: Annotated[str | None, Form(max_length=50)] = None,
+    model2_version: Annotated[str | None, Form(max_length=50)] = None,
     current_user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db),
 ):
     user_id = current_user.id
@@ -194,7 +245,7 @@ async def create_scan(
     usage = await session.get(DailyScanUsage, (user_id, today))
     if usage is None:
         raise RuntimeError("Daily scan usage row was not created")
-    if plan != "pro" and usage.scan_count >= 5:
+    if plan != "pro" and usage.scan_count >= FREE_DAILY_SCAN_LIMIT:
         raise HTTPException(status_code=429, detail="SCAN_QUOTA_EXCEEDED")
     image_data = await _read_and_validate_image(image)
     extension = ALLOWED_CONTENT_TYPES.get(image.content_type)
@@ -203,7 +254,9 @@ async def create_scan(
     # Model 2 runs on the device; the server stores its verdict, it never infers.
     condition = None
     score: float | None = None
+    top_code: str | None = None
     if condition_code:
+        top_code = condition_code
         condition = await session.scalar(select(ConditionClass).where(ConditionClass.code == condition_code))
         if condition is None:
             raise HTTPException(status_code=422, detail="INVALID_CONDITION_CODE")
@@ -214,7 +267,7 @@ async def create_scan(
     result_status = "UNDETERMINED"
     if condition is not None and score is not None:
         # SRS 1.3.2: only a class at or above the threshold is a valid result.
-        if score >= 75:
+        if score >= CONFIDENCE_THRESHOLD:
             scan_status = "healthy" if condition.code == "SEHAT" else "sick"
             result_status = "CLASSIFIED"
         else:
@@ -227,8 +280,10 @@ async def create_scan(
         id=scan_id, client_id=client_id, user_id=current_user.id,
         image_path=str(image_path), status=scan_status, scanned_at=datetime.now(timezone.utc),
         condition_class_id=condition.id if condition is not None else None,
-        confidence=round(score, 2) if condition is not None and score is not None else None,
+        confidence=round(score, 2) if score is not None else None,
+        top_condition_code=top_code,
         result_status=result_status,
+        model1_version=model1_version,
         model2_version=model2_version,
     )
     session.add(scan)

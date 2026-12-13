@@ -15,12 +15,12 @@ validate_runtime_settings()
 
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
+from app.api.admin import router as admin_router
 from app.api.payments import router as payments_router
 from app.api.scans import dashboard_router, router as scans_router
 from app.api.users import router as users_router
 from app.api.trees import router as trees_router
 from app.api.reports import router as reports_router
-from app.api.experimental import router as experimental_router
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 
@@ -36,7 +36,7 @@ class ScanBodyLimitMiddleware:
         self.active = 0
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] != 'http' or scope['method'] != 'POST' or scope['path'] not in (f'{settings.api_v1_prefix}/scans', f'{settings.api_v1_prefix}/scans/', f'{settings.api_v1_prefix}/experimental/classify', f'{settings.api_v1_prefix}/experimental/classify/'):
+        if scope['type'] != 'http' or scope['method'] != 'POST' or scope['path'] not in (f'{settings.api_v1_prefix}/scans', f'{settings.api_v1_prefix}/scans/'):
             await self.app(scope, receive, send)
             return
         if self.active >= self.max_concurrent:
@@ -127,12 +127,16 @@ async def validation_error_handler(_: Request, exc: RequestValidationError) -> J
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    # Expo web served through a tunnel uses https://<slug>.<user>.expo.app,
+    # which cannot be listed ahead of time. Native apps ignore CORS entirely.
+    allow_origin_regex=r"https://[a-z0-9-]+(\.[a-z0-9-]+)*\.expo\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 app.include_router(health_router, prefix=settings.api_v1_prefix)
+app.include_router(admin_router, prefix=settings.api_v1_prefix)
 app.include_router(payments_router, prefix=settings.api_v1_prefix)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(users_router, prefix=settings.api_v1_prefix)
@@ -140,7 +144,6 @@ app.include_router(scans_router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_router, prefix=settings.api_v1_prefix)
 app.include_router(trees_router, prefix=settings.api_v1_prefix)
 app.include_router(reports_router, prefix=settings.api_v1_prefix)
-app.include_router(experimental_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/")

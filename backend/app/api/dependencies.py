@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select
+from sqlalchemy import DateTime, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -18,7 +18,9 @@ bearer_scheme = HTTPBearer(auto_error=False)
 async def entitlement_end(db: AsyncSession, user_id: uuid.UUID) -> datetime | None:
     """Latest end of an unrevoked PRO period that has not yet passed, or None."""
     now = datetime.now(timezone.utc)
-    return await db.scalar(select(func.max(Subscription.end_date)).where(
+    # func.max() drops the column type, so the result processor is re-applied here;
+    # without it the value comes back as a raw DB scalar instead of a datetime.
+    return await db.scalar(select(func.max(Subscription.end_date, type_=DateTime(timezone=True))).where(
         Subscription.user_id == user_id, Subscription.revoked_at.is_(None), Subscription.end_date > now,
     ))
 

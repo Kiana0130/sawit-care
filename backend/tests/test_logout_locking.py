@@ -17,6 +17,8 @@ from app.core.database import Base, get_db
 from app.main import app
 from app.models import User
 
+from .support import login, mark_email_verified
+
 
 @pytest.mark.asyncio
 async def test_logout_rejects_authentication_superseded_by_password_change():
@@ -34,7 +36,10 @@ async def test_logout_rejects_authentication_superseded_by_password_change():
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.post("/v1/auth/register", json={"name": "Farmer", "email": "logout-race@example.com", "password": "old-password-123"})
-            tokens = response.json()["tokens"]
+            assert response.status_code == 201
+            # Registration requires a confirmed address before login is allowed.
+            await mark_email_verified(sessions, "logout-race@example.com")
+            tokens = await login(client, email="logout-race@example.com", password="old-password-123")
             async with sessions() as stale_session:
                 stale_user = await stale_session.scalar(select(User).where(User.email == "logout-race@example.com"))
                 changed = await client.post("/v1/users/me/password", headers={"Authorization": f"Bearer {tokens['access_token']}"}, json={"current_password": "old-password-123", "new_password": "new-password-456"})
@@ -76,7 +81,7 @@ async def postgres_client():
                 yield session
         app.dependency_overrides[get_db] = override
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            yield client
+            yield client, sessions
     finally:
         if previous is None:
             app.dependency_overrides.pop(get_db, None)
@@ -91,9 +96,12 @@ async def postgres_client():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["refresh", "login"])
 async def test_logout_waits_for_issuance_then_revokes_it(postgres_client, monkeypatch, operation):
-    client = postgres_client
+    client, sessions = postgres_client
     email, password = "race@example.com", "old-password-123"
-    initial = (await client.post("/v1/auth/register", json={"name": "Farmer", "email": email, "password": password})).json()["tokens"]
+    registered = await client.post("/v1/auth/register", json={"name": "Farmer", "email": email, "password": password})
+    assert registered.status_code == 201
+    await mark_email_verified(sessions, email)
+    initial = await login(client, email=email, password=password)
     entered, release = asyncio.Event(), asyncio.Event()
     original = auth_api.persist_refresh_token
 
@@ -140,9 +148,13 @@ async def test_logout_revokes_all_access_tokens_and_preserves_future_login():
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             email, password = "logout@example.com", "old-password-123"
-            first = (await client.post("/v1/auth/register", json={"name": "Farmer", "email": email, "password": password})).json()["tokens"]
-            second = (await client.post("/v1/auth/login", json={"email": email, "password": password})).json()["tokens"]
-            other = (await client.post("/v1/auth/register", json={"name": "Other", "email": "other@example.com", "password": password})).json()["tokens"]
+            for account in (email, "other@example.com"):
+                created = await client.post("/v1/auth/register", json={"name": "Farmer", "email": account, "password": password})
+                assert created.status_code == 201
+                await mark_email_verified(sessions, account)
+            first = await login(client, email=email, password=password)
+            second = await login(client, email=email, password=password)
+            other = await login(client, email="other@example.com", password=password)
             headers = {"Authorization": f"Bearer {first['access_token']}"}
             assert (await client.post("/v1/auth/logout", headers=headers)).status_code == 204
             for token in (first, second):

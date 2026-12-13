@@ -14,6 +14,8 @@ from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.main import app
 from app.models import User
+
+from .support import pro_end
 from app.models.entities import Payment
 
 
@@ -30,7 +32,7 @@ async def payment_pg(monkeypatch):
         user = User(id=uuid.uuid4(), name='Farmer', email='pg-payment@example.com', password_hash='unused')
         db.add(user)
         await db.flush()
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='ordering', status='pending'))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='ordering', transaction_status='pending'))
         await db.commit()
     async def override():
         async with sessions() as db:
@@ -77,7 +79,7 @@ async def test_provider_status_is_fetched_in_user_lock(payment_pg, monkeypatch):
     assert all(r.status_code == 200 for r in responses)
     assert calls_before_release == 1
     async with sessions() as db:
-        assert (await db.scalar(select(Payment))).status == 'settlement'
+        assert (await db.scalar(select(Payment))).transaction_status == 'settlement'
 
 
 @pytest.mark.asyncio
@@ -114,6 +116,7 @@ async def test_concurrent_checkout_only_sends_one_request(payment_pg, monkeypatc
 @pytest.mark.asyncio
 async def test_duplicate_webhooks_grant_once(payment_pg, monkeypatch):
     import hashlib
+    from app.models.entities import Subscription
     client, sessions = payment_pg
     async def request(method, url, body=None):
         return {'order_id': 'ordering', 'gross_amount': '25000', 'transaction_status': 'settlement', 'status_code': '200'}
@@ -124,13 +127,15 @@ async def test_duplicate_webhooks_grant_once(payment_pg, monkeypatch):
     assert all(r.status_code == 200 for r in results)
     async with sessions() as db:
         user = await db.scalar(select(User))
-        payment = await db.scalar(select(Payment))
-        assert user.pro_expires_at == payment.granted_until
+        # The granted period is the live subscription row, not a user column.
+        subscription = await db.scalar(select(Subscription).where(Subscription.user_id == user.id))
+        assert subscription is not None and subscription.revoked_at is None
+        assert await pro_end(db, user.id) == subscription.end_date
 
 
 @pytest.mark.asyncio
 async def test_concurrent_refund_and_duplicate_refund_revoke_once(payment_pg, monkeypatch):
-    from app.models.entities import PaymentGrant
+    from app.models.entities import Subscription
     client, sessions = payment_pg
     state = 'settlement'
     async def request(method, url, body=None):
@@ -142,6 +147,7 @@ async def test_concurrent_refund_and_duplicate_refund_revoke_once(payment_pg, mo
     assert all(response.status_code == 200 for response in results)
     async with sessions() as db:
         user = await db.scalar(select(User))
-        grant = await db.scalar(select(PaymentGrant))
+        grant = await db.scalar(select(Subscription))
         assert grant.revoked_at is not None
-        assert user.pro_expires_at == grant.revoked_at
+        # A revoked period grants nothing, so the account has no live PRO end.
+        assert await pro_end(db, user.id) is None

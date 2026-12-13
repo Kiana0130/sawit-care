@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.database import Base, get_db
 from app.main import app
 
+from .support import login as perform_login, mark_email_verified
+
 
 @pytest_asyncio.fixture
 async def client():
@@ -27,7 +29,7 @@ async def client():
     app.dependency_overrides[get_db] = override
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            yield client
+            yield client, sessions
     finally:
         if previous is None:
             app.dependency_overrides.pop(get_db, None)
@@ -40,9 +42,14 @@ async def client():
 
 @pytest.mark.asyncio
 async def test_concurrent_refresh_and_password_change_cannot_preserve_old_sessions(client):
+    client, sessions = client
     old, new = "old-password-123", "new-password-456"
     email = "race@example.com"
-    initial = (await client.post("/v1/auth/register", json={"name": "Farmer", "email": email, "password": old})).json()["tokens"]
+    registered = await client.post("/v1/auth/register", json={"name": "Farmer", "email": email, "password": old})
+    assert registered.status_code == 201
+    # Registration no longer issues tokens; confirm the address, then sign in.
+    await mark_email_verified(sessions, email)
+    initial = await perform_login(client, email=email, password=old)
     headers = {"Authorization": f"Bearer {initial['access_token']}"}
     change, refresh, login = await asyncio.gather(
         client.post("/v1/users/me/password", headers=headers, json={"current_password": old, "new_password": new}),
@@ -64,6 +71,11 @@ async def test_concurrent_refresh_and_password_change_cannot_preserve_old_sessio
 
 @pytest.mark.asyncio
 async def test_concurrent_refresh_only_rotates_once(client):
-    initial = (await client.post("/v1/auth/register", json={"name": "Farmer", "email": "refresh@example.com", "password": "old-password-123"})).json()["tokens"]
+    client, sessions = client
+    email = "refresh@example.com"
+    registered = await client.post("/v1/auth/register", json={"name": "Farmer", "email": email, "password": "old-password-123"})
+    assert registered.status_code == 201
+    await mark_email_verified(sessions, email)
+    initial = await perform_login(client, email=email, password="old-password-123")
     responses = await asyncio.gather(*(client.post("/v1/auth/refresh", json={"refresh_token": initial["refresh_token"]}) for _ in range(2)))
     assert sorted(response.status_code for response in responses) == [200, 401]

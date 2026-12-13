@@ -1,0 +1,63 @@
+# Backend on a VPS with Supabase as the database.
+#
+# Difference from docker-compose.deploy.yml: no local Postgres and no MinIO,
+# because Supabase provides the database. Only two containers run here:
+# the API and Caddy (automatic HTTPS).
+#
+# Usage:
+#   cp .env.example .env && nano .env       # fill DATABASE_URL, keys, ADMIN_TOKEN
+#   docker compose -f docker-compose.supabase.yml up -d --build
+#
+# Photos are bind-mounted to a host directory so they survive rebuilds and are
+# easy to back up with rsync. Set SCANS_DIR in .env (default /srv/sawitcare/scans).
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: 8000
+      DEPLOYMENT: "true"
+      # Must match the bind mount below, otherwise the health check warns that
+      # photos live on a path that is not persistent.
+      SCAN_STORAGE_DIR: /app/uploads/scans
+      # Caddy is the only thing in front of the API.
+      TRUSTED_PROXY_IPS: "*"
+    volumes:
+      - ${SCANS_DIR:-/srv/sawitcare/scans}:/app/uploads/scans
+    expose:
+      - "8000"
+    # Leave headroom on a 1 GB box; the API idles around 80 MB and peaks while
+    # rendering a PDF report.
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/v1/health', timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN, e.g. api.domainmu.com}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL for Let's Encrypt}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+    mem_limit: 128m
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -17,4 +17,7 @@ ENV SCAN_STORAGE_DIR=/app/uploads/scans
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --forwarded-allow-ips \"${TRUSTED_PROXY_IPS:-}\""]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/v1/health', timeout=5).status==200 else 1)"
+
+CMD ["sh", "-c", "alembic upgrade head && python -m app.seed_plans && python -m app.seed_conditions && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --forwarded-allow-ips \"${TRUSTED_PROXY_IPS:-}\""]

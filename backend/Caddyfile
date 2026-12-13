@@ -1,0 +1,28 @@
+# Caddy takes care of the TLS certificate automatically; there is nothing to
+# renew by hand. API_DOMAIN and ACME_EMAIL come from .env.
+#
+# The whole API sits behind this one domain, so APP_PUBLIC_URL and the Midtrans
+# webhook URL both point at https://{$API_DOMAIN}.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+	encode gzip zstd
+
+	# Webhook needs the untouched body for signature verification, so it is
+	# reverse-proxied with no request-body limits or buffering tricks.
+	reverse_proxy api:8000 {
+		header_up X-Real-IP {remote_host}
+		health_uri /v1/health
+		health_interval 30s
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 10mb
+			roll_keep 3
+		}
+	}
+}

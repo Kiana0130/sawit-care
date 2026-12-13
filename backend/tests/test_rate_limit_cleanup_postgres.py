@@ -55,21 +55,28 @@ def migration(name):
 
 
 @pytest.mark.asyncio
-async def test_migration_round_trip_on_postgres(pg):
+async def test_migration_creates_rate_limit_table_and_index_on_postgres(pg):
+    """The consolidated baseline (0011) owns the rate-limit table.
+
+    The earlier 0009/0010 migrations were merged into 0011, which is deliberately
+    irreversible, so this checks the resulting schema instead of a round trip.
+    """
     engine, _ = pg
-    m9 = migration('0009_account_rate_limits.py')
-    m10 = migration('0010_rate_limit_expiry_index.py')
+    baseline = migration('0011_sdd_schema.py')
     async with engine.begin() as conn:
         def run(sync):
-            ops = Operations(MigrationContext.configure(sync))
-            m9.op = m10.op = ops
-            m9.upgrade()
-            m10.upgrade()
-            rows = sync.execute(text("SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'ix_account_rate_limits_window_start_key'")).scalars().all()
-            assert len(rows) == 1 and '(window_start, key)' in rows[0]
-            m10.downgrade()
-            assert sync.scalar(text("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'ix_account_rate_limits_window_start_key'")) == 0
-            m9.downgrade()
+            baseline.op = Operations(MigrationContext.configure(sync))
+            baseline.upgrade()
+            table = sync.scalar(text(
+                "SELECT count(*) FROM information_schema.tables "
+                "WHERE table_schema = current_schema() AND table_name = 'account_rate_limits'"
+            ))
+            assert table == 1
+            index = sync.scalar(text(
+                "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() "
+                "AND indexname = 'ix_account_rate_limits_window_start'"
+            ))
+            assert index == 1
         await conn.run_sync(run)
 
 

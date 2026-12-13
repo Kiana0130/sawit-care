@@ -14,6 +14,8 @@ from app.core.security import create_access_token
 from app.main import app
 from app.models import DailyScanUsage, ConditionClass, RefreshToken, Scan, User
 
+from .support import login as perform_login, mark_email_verified
+
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite://")
 engine = create_async_engine(TEST_DATABASE_URL, poolclass=StaticPool, pool_pre_ping=True)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
@@ -47,7 +49,10 @@ async def test_register_login_refresh_logout_and_delete_account():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         register = await client.post("/v1/auth/register", json={"name": "Test Farmer", "email": email, "password": password})
         assert register.status_code == 201
-        registration_tokens = register.json()["tokens"]
+        # Registration no longer signs the user in: confirm the address, then log in.
+        assert register.json()["email_verified"] is False
+        await mark_email_verified(SessionLocal, email)
+        registration_tokens = await perform_login(client, email=email, password=password)
         assert registration_tokens["expires_in"] == 900
 
         profile = await client.get("/v1/users/me", headers={"Authorization": f"Bearer {registration_tokens['access_token']}"})
@@ -81,7 +86,7 @@ async def test_login_upgrades_legacy_bcrypt_password_hash():
     password = "Legacy-bcrypt-password-123!"
     user_id = uuid.uuid4()
     async with SessionLocal() as session:
-        session.add(User(id=user_id, name="Legacy Farmer", email=f"legacy-{user_id}@example.com", password_hash=bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode(), plan="free"))
+        session.add(User(id=user_id, name="Legacy Farmer", email=f"legacy-{user_id}@example.com", password_hash=bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode(), email_verified_at=datetime.now(timezone.utc)))
         await session.commit()
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -109,7 +114,9 @@ async def test_profile_update_persists_and_rejects_duplicate_email():
         first = await client.post("/v1/auth/register", json={"name": "First Farmer", "email": "first@example.com", "password": password})
         second = await client.post("/v1/auth/register", json={"name": "Second Farmer", "email": "second@example.com", "password": password})
         assert first.status_code == second.status_code == 201
-        headers = {"Authorization": f"Bearer {first.json()['tokens']['access_token']}"}
+        await mark_email_verified(SessionLocal, "first@example.com")
+        tokens = await perform_login(client, email="first@example.com", password=password)
+        headers = {"Authorization": f"Bearer {tokens['access_token']}"}
         updated = await client.patch("/v1/users/me", headers=headers, json={"name": "Updated Farmer", "email": "FIRST@example.com"})
         assert updated.status_code == 200
         assert updated.json()["name"] == "Updated Farmer"

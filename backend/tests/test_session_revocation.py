@@ -9,14 +9,21 @@ from sqlalchemy.pool import StaticPool
 from app.core.database import Base, get_db
 from app.main import app
 
+from .support import login, mark_email_verified
+
 
 @pytest_asyncio.fixture
-async def client() -> AsyncGenerator[AsyncClient, None]:
+async def sessions() -> AsyncGenerator[async_sessionmaker[AsyncSession], None]:
     engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
-    sessions = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+    factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+    yield factory
+    await engine.dispose()
 
+
+@pytest_asyncio.fixture
+async def client(sessions) -> AsyncGenerator[AsyncClient, None]:
     async def override_db():
         async with sessions() as session:
             yield session
@@ -31,15 +38,18 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
             app.dependency_overrides.pop(get_db, None)
         else:
             app.dependency_overrides[get_db] = previous
-        await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_password_change_revokes_all_existing_sessions(client):
+async def test_password_change_revokes_all_existing_sessions(client, sessions):
     email, old, new = "revocation@example.com", "old-password-123", "new-password-456"
-    first = (await client.post("/v1/auth/register", json={"name": "Farmer", "email": email, "password": old})).json()["tokens"]
-    second = (await client.post("/v1/auth/login", json={"email": email, "password": old})).json()["tokens"]
-    other = (await client.post("/v1/auth/register", json={"name": "Other", "email": "other@example.com", "password": old})).json()["tokens"]
+    for account in (email, "other@example.com"):
+        created = await client.post("/v1/auth/register", json={"name": "Farmer", "email": account, "password": old})
+        assert created.status_code == 201
+        await mark_email_verified(sessions, account)
+    first = await login(client, email=email, password=old)
+    second = await login(client, email=email, password=old)
+    other = await login(client, email="other@example.com", password=old)
     headers = {"Authorization": f"Bearer {first['access_token']}"}
     changed = await client.post("/v1/users/me/password", headers=headers, json={"current_password": old, "new_password": new})
     assert changed.status_code == 204

@@ -14,16 +14,16 @@ from app.api.dependencies import entitlement_end, get_current_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.models import User
-from app.models.entities import Payment, Subscription
+from app.models.entities import Payment, Subscription, SubscriptionPlan
+from app.plans import DEFAULT_PLAN_CODE, PRO_PLANS, plan_by_code, plan_by_id, price_per_month, savings
 
 router = APIRouter(prefix="/payments", tags=["payments"])
-PRO_AMOUNT = 25000
-PRO_DURATION = timedelta(days=30)
 REVOKED_STATES = {"refund", "partial_refund", "chargeback", "partial_chargeback", "cancel", "deny"}
 
 
 class CreatePayment(BaseModel):
     client_id: UUID
+    plan_code: str = DEFAULT_PLAN_CODE
 
 
 class Notification(BaseModel):
@@ -57,14 +57,51 @@ async def midtrans_request(method, url, body=None):
 async def serialize(db: AsyncSession, p: Payment) -> dict:
     created_at = p.created_at if p.created_at.tzinfo else p.created_at.replace(tzinfo=timezone.utc)
     end = await db.scalar(select(Subscription.end_date).where(Subscription.payment_id == p.id))
+    plan = plan_by_id(p.plan_id) if p.plan_id else None
     return {"order_id": p.order_id, "client_id": str(p.client_id), "status": p.transaction_status,
             "redirect_url": p.redirect_url, "granted_until": end.isoformat() if end else None,
-            "amount": p.gross_amount, "created_at": created_at.isoformat()}
+            "amount": p.gross_amount, "created_at": created_at.isoformat(),
+            "plan_code": plan["code"] if plan else None,
+            "plan_name": plan["name"] if plan else None,
+            "duration_days": plan["duration_days"] if plan else None}
+
+
+async def ensure_plans(db: AsyncSession) -> None:
+    """Create missing plan rows so the payment FK is always satisfiable."""
+    existing = set((await db.scalars(select(SubscriptionPlan.id))).all())
+    for plan in PRO_PLANS:
+        if plan["plan_id"] not in existing:
+            db.add(SubscriptionPlan(
+                id=plan["plan_id"], name=plan["name"],
+                duration_days=plan["duration_days"], price=plan["price"], is_active=True,
+            ))
+    await db.flush()
+
+
+def plan_payload(plan: dict) -> dict:
+    return {
+        "plan_code": plan["code"],
+        "name": plan["name"],
+        "duration_days": plan["duration_days"],
+        "price": plan["price"],
+        "price_per_month": price_per_month(plan),
+        "savings": savings(plan),
+    }
+
+
+@router.get("/plans")
+async def list_plans():
+    """Public price list shown on the upgrade screen."""
+    return {"items": [plan_payload(plan) for plan in PRO_PLANS]}
 
 
 @router.post("")
 async def create_payment(payload: CreatePayment, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     configured()
+    plan = plan_by_code(payload.plan_code)
+    if plan is None:
+        raise HTTPException(422, "INVALID_PLAN")
+    await ensure_plans(db)
     # Serialize idempotency by user, including concurrent first requests.
     await db.execute(update(User).where(User.id == user.id).values(id=User.id, updated_at=User.updated_at))
     payment = await db.scalar(select(Payment).where(Payment.user_id == user.id, Payment.client_id == payload.client_id))
@@ -83,7 +120,7 @@ async def create_payment(payload: CreatePayment, user: User = Depends(get_curren
         if unresolved is not None:
             raise HTTPException(409, "PAYMENT_CHECKOUT_UNRESOLVED")
         payment = Payment(user_id=user.id, client_id=payload.client_id, order_id=str(uuid4()),
-                          transaction_status="created", gross_amount=PRO_AMOUNT)
+                          plan_id=plan["plan_id"], transaction_status="created", gross_amount=plan["price"])
         db.add(payment)
         await db.commit()
         # Persist the order before contacting Midtrans so timeouts cannot create
@@ -101,7 +138,7 @@ async def create_payment(payload: CreatePayment, user: User = Depends(get_curren
         # never issue another Snap request for this order automatically.
         payment.transaction_status = "checkout_uncertain"
         if payment.gross_amount is None:
-            payment.gross_amount = PRO_AMOUNT
+            payment.gross_amount = plan["price"]
         await db.commit()
         await db.execute(update(User).where(User.id == user.id).values(id=User.id, updated_at=User.updated_at))
         payment = await db.scalar(select(Payment).where(Payment.user_id == user.id, Payment.client_id == payload.client_id).execution_options(populate_existing=True))
@@ -112,7 +149,12 @@ async def create_payment(payload: CreatePayment, user: User = Depends(get_curren
             return await serialize(db, payment)
         result = await midtrans_request("POST", "https://app.sandbox.midtrans.com/snap/v1/transactions", {
             "transaction_details": {"order_id": payment.order_id, "gross_amount": payment.gross_amount},
-            "item_details": [{"id": "pro-30d", "price": payment.gross_amount, "quantity": 1, "name": "Pro 30 days"}],
+            "item_details": [{
+                "id": plan["code"],
+                "price": payment.gross_amount,
+                "quantity": 1,
+                "name": plan["name"],
+            }],
         })
         url = result.get("redirect_url")
         if not isinstance(url, str) or not url.startswith("https://app.sandbox.midtrans.com/"):
@@ -141,7 +183,7 @@ async def reconcile(order_id, db, owner=None, allow_unstarted=False, review_reve
             return payment
         raise HTTPException(503, "PAYMENT_SERVICE_UNAVAILABLE")
     try:
-        expected_amount = payment.gross_amount if payment.gross_amount is not None else PRO_AMOUNT
+        expected_amount = payment.gross_amount if payment.gross_amount is not None else (plan_by_id(payment.plan_id) or PRO_PLANS[0])["price"]
         if result.get("order_id") != order_id or Decimal(str(result.get("gross_amount"))) != Decimal(expected_amount):
             raise ValueError()
         state = result["transaction_status"]
@@ -184,8 +226,13 @@ async def reconcile(order_id, db, owner=None, allow_unstarted=False, review_reve
     if sub is None and state in {"settlement", "capture"} and payment.transaction_status not in REVOKED_STATES:
         current_end = aware(await entitlement_end(db, user.id))
         start = max(now, current_end or now)
-        sub = Subscription(user_id=user.id, plan_id=None, payment_id=payment.id,
-                           start_date=start, end_date=start + PRO_DURATION, created_at=now)
+        plan = plan_by_id(payment.plan_id) or PRO_PLANS[0]
+        # A grant must never fail because the plan rows are missing: a webhook can
+        # arrive on a database restored before seeding, and the user would be
+        # charged without receiving PRO. ensure_plans() is idempotent.
+        await ensure_plans(db)
+        sub = Subscription(user_id=user.id, plan_id=plan["plan_id"], payment_id=payment.id,
+                           start_date=start, end_date=start + timedelta(days=plan["duration_days"]), created_at=now)
         db.add(sub)
         payment.paid_at = now
     elif sub is not None and sub.revoked_at is None and state in REVOKED_STATES:

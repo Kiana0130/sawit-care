@@ -7,13 +7,21 @@ from sqlalchemy.pool import StaticPool
 from app.core.database import Base, get_db
 from app.main import app
 
+from .support import login, mark_email_verified
+
 
 @pytest_asyncio.fixture
-async def client():
+async def sessions():
     engine = create_async_engine('sqlite+aiosqlite://', poolclass=StaticPool)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    yield factory
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def client(sessions):
     async def override():
         async with sessions() as session:
             yield session
@@ -27,7 +35,6 @@ async def client():
             app.dependency_overrides.pop(get_db, None)
         else:
             app.dependency_overrides[get_db] = previous
-        await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -46,18 +53,20 @@ async def test_register_handles_duplicate_after_precheck(client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_profile_handles_duplicate_after_precheck(client, monkeypatch):
+async def test_profile_handles_duplicate_after_precheck(client, sessions, monkeypatch):
     data = {'name': 'Farmer', 'email': 'first@example.com', 'password': 'Strong-password-123!'}
     first = await client.post('/v1/auth/register', json=data)
     data['email'] = 'second@example.com'
     assert (await client.post('/v1/auth/register', json=data)).status_code == 201
+    await mark_email_verified(sessions, 'first@example.com')
+    tokens = await login(client, email='first@example.com', password='Strong-password-123!')
     original = AsyncSession.scalar
     async def stale_precheck(self, statement, *args, **kwargs):
         if 'users.email =' in str(statement):
             return None
         return await original(self, statement, *args, **kwargs)
     monkeypatch.setattr(AsyncSession, 'scalar', stale_precheck)
-    response = await client.patch('/v1/users/me', headers={'Authorization': 'Bearer ' + first.json()['tokens']['access_token']}, json={'email': 'second@example.com', 'name': 'Changed'})
+    response = await client.patch('/v1/users/me', headers={'Authorization': 'Bearer ' + tokens['access_token']}, json={'email': 'second@example.com', 'name': 'Changed'})
     assert response.status_code == 403
     assert response.json()['detail'] == 'EMAIL_CHANGE_REQUIRES_VERIFICATION'
 

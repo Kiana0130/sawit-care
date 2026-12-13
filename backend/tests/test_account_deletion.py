@@ -29,7 +29,7 @@ async def setup_account(tmp_path, monkeypatch):
     previous = app.dependency_overrides.get(get_db)
     app.dependency_overrides[get_db] = override
     monkeypatch.setattr(scans, 'SCAN_STORAGE_DIR', tmp_path)
-    users = [User(id=uuid.uuid4(), name='Farmer', email=f'{uuid.uuid4()}@example.com', password_hash=hash_password('correct-password'), plan='free') for _ in range(2)]
+    users = [User(id=uuid.uuid4(), name='Farmer', email=f'{uuid.uuid4()}@example.com', password_hash=hash_password('correct-password')) for _ in range(2)]
     async with sessions() as session:
         session.add_all(users)
         for user in users:
@@ -37,7 +37,7 @@ async def setup_account(tmp_path, monkeypatch):
             directory.mkdir()
             image = directory / 'scan.jpg'
             image.write_bytes(b'image')
-            session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, image_object_key=str(image), status='pending'))
+            session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=user.id, image_path=str(image), status='pending'))
         await session.commit()
     try:
         yield users, sessions, tmp_path
@@ -101,7 +101,7 @@ async def test_unauthenticated_and_cross_user_image_paths_are_safe(setup_account
     other_image = root / str(users[1].id) / 'scan.jpg'
     async with sessions() as session:
         session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=users[0].id,
-                         image_object_key=str(other_image), status='pending'))
+                         image_path=str(other_image), status='pending'))
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         payload = {'confirmation': 'HAPUS', 'password': 'correct-password'}
@@ -188,7 +188,7 @@ async def test_scan_deletion_never_unlinks_another_users_photo(setup_account):
     other_image = root / str(users[1].id) / 'scan.jpg'
     async with sessions() as session:
         scan = await session.scalar(select(Scan).where(Scan.user_id == users[0].id))
-        scan.image_object_key = str(other_image)
+        scan.image_path = str(other_image)
         scan_id = scan.id
         await session.commit()
     headers = {'Authorization': f'Bearer {create_access_token(str(users[0].id))}'}
@@ -231,7 +231,7 @@ async def test_account_deletion_bounds_immediate_cleanup_and_retains_remaining_j
     async with sessions() as session:
         for _ in range(105):
             session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=users[0].id,
-                             image_object_key=str(root / str(users[0].id) / (str(uuid.uuid4()) + '.jpg')), status='pending'))
+                             image_path=str(root / str(users[0].id) / (str(uuid.uuid4()) + '.jpg')), status='pending'))
         await session.commit()
     called = []
     async def capture(_db, *, job_ids, limit):

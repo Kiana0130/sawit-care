@@ -8,6 +8,8 @@ from app.api import payments
 from app.core.config import settings
 from app.models import User
 from app.models.entities import Payment, Subscription
+
+from .support import pro_end
 from tests.test_payments import payment_client
 
 
@@ -21,7 +23,7 @@ async def test_stale_provider_responses_do_not_revive_terminal_order(payment_cli
     client, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='terminal-order', status='pending'))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='terminal-order', transaction_status='pending'))
         await db.commit()
     state = terminal
     async def provider(method, url, body=None):
@@ -39,8 +41,8 @@ async def test_stale_provider_responses_do_not_revive_terminal_order(payment_cli
     assert response.status_code == 409
     assert response.json()['detail'] == 'PAYMENT_TERMINAL_REVIEW_REQUIRED'
     async with sessions() as db:
-        assert (await db.scalar(select(Payment))).status == 'review_required'
-        assert (await db.scalar(select(User))).pro_expires_at is None
+        assert (await db.scalar(select(Payment))).transaction_status == 'review_required'
+        assert await pro_end(db, (await db.scalar(select(User))).id) is None
         assert await db.scalar(select(Subscription)) is None
 
 
@@ -52,7 +54,7 @@ async def test_reconciliation_job_reports_terminal_success_conflict(payment_clie
     _, sessions = payment_client
     async with sessions() as db:
         user = await db.scalar(select(User))
-        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='conflict', status='expire'))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='conflict', transaction_status='expire'))
         await db.commit()
     async def provider(method, url, body=None):
         return {'order_id': 'conflict', 'gross_amount': '25000', 'transaction_status': 'settlement', 'status_code': '200'}
@@ -60,5 +62,5 @@ async def test_reconciliation_job_reports_terminal_success_conflict(payment_clie
     result = await reconcile_all(sessions)
     assert result['failed_orders'] == ['conflict']
     async with sessions() as db:
-        assert (await db.scalar(select(Payment))).status == 'review_required'
+        assert (await db.scalar(select(Payment))).transaction_status == 'review_required'
         assert await db.scalar(select(Subscription)) is None

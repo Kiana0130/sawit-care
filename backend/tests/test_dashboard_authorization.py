@@ -11,6 +11,8 @@ from app.core.security import create_access_token
 from app.main import app
 from app.models import Scan, User
 
+from .support import make_user
+
 
 @pytest.mark.asyncio
 async def test_dashboard_requires_auth_and_only_counts_own_scans():
@@ -18,10 +20,9 @@ async def test_dashboard_requires_auth_and_only_counts_own_scans():
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
-    users = [User(id=uuid.uuid4(), name='Farmer', email=f'{uuid.uuid4()}@example.com', password_hash='unused', plan='free') for _ in range(2)]
     async with sessions() as session:
-        session.add_all(users)
-        session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=users[0].id, image_object_key='unused', status='pending', scanned_at=datetime.now(timezone.utc)))
+        users = [await make_user(session, plan='free') for _ in range(2)]
+        session.add(Scan(id=uuid.uuid4(), client_id=uuid.uuid4(), user_id=users[0].id, image_path='unused', status='pending', scanned_at=datetime.now(timezone.utc)))
         await session.commit()
     async def override():
         async with sessions() as session:

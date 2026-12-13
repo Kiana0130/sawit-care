@@ -88,7 +88,12 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
   const messages: Record<string, string> = {
     INVALID_CREDENTIALS: 'Email atau password salah.',
     EMAIL_ALREADY_EXISTS: 'Email sudah terdaftar. Silakan gunakan email lain.',
-    EMAIL_CHANGE_REQUIRES_VERIFICATION: 'Perubahan email belum tersedia saat ini.',
+    EMAIL_NOT_VERIFIED: 'Email Anda belum dikonfirmasi. Buka tautan konfirmasi di email, lalu coba lagi.',
+    VERIFICATION_TOKEN_INVALID: 'Tautan konfirmasi tidak valid. Minta tautan baru dari halaman login.',
+    VERIFICATION_TOKEN_EXPIRED: 'Tautan konfirmasi sudah kedaluwarsa. Minta tautan baru dari halaman login.',
+    EMAIL_CHANGE_REQUIRES_VERIFICATION: 'Email dipakai untuk login dan tidak dapat diubah dari aplikasi.',
+    TREE_NAME_TAKEN: 'Nama pohon sudah dipakai. Gunakan nama lain agar mudah dibedakan.',
+    DUPLICATE_REQUEST: 'Data ini sudah tersimpan sebelumnya.',
     UNAUTHENTICATED: 'Sesi Anda sudah berakhir. Silakan login kembali.',
     VALIDATION_ERROR: 'Data yang dimasukkan belum valid.',
     INVALID_EMAIL: 'Format email tidak valid. Periksa kembali email Anda.',
@@ -230,22 +235,31 @@ async function refreshSession(generation: number): Promise<boolean> {
   }
 }
 
-export async function register(name: string, email: string, password: string): Promise<AuthResponse> {
+export type RegisterResult = { email: string; email_verified: boolean; verification_sent: boolean };
+
+/** Registration does not sign in: the emailed link must be opened first. */
+export async function register(name: string, email: string, password: string): Promise<RegisterResult> {
   const generation = ++sessionGeneration;
   await logoutPending;
   const deviceId = await getDeviceId();
-  const result = await request<AuthResponse>('/auth/register', {
+  return request<RegisterResult>('/auth/register', {
     method: 'POST',
     body: JSON.stringify({ name, email, password, ...(deviceId ? { device_id: deviceId } : {}) }),
   }, generation);
-  if (!await mutateTokens(generation, async () => {
-    await offlineIdentity.clear();
-    if (generation === sessionGeneration) await saveTokens(result.tokens.access_token, result.tokens.refresh_token);
-    if (generation === sessionGeneration) await clearLogoutMark();
-  })) {
-    throw new ApiError(401, 'UNAUTHENTICATED', 'Session superseded');
-  }
-  return result;
+}
+
+export async function verifyEmail(token: string): Promise<void> {
+  await request<{ message: string }>('/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+}
+
+export async function resendVerification(email: string): Promise<void> {
+  await request<{ message: string }>('/auth/resend-verification', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
 }
 
 export async function login(email: string, password: string): Promise<AuthResponse> {

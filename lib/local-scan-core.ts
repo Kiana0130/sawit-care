@@ -30,6 +30,7 @@ export type LocalScan = {
   conditionCode: string | null;
   resultStatus: 'CLASSIFIED' | 'UNDETERMINED';
   confidence: number | null;
+  model1Version: string | null;
   model2Version: string | null;
   scannedAt: string;
   metadataSyncStatus: MetadataSyncStatus;

@@ -42,11 +42,12 @@ export type ScanItem = {
   tree_id: string | null;
 };
 
-/** Model 2 verdict produced on the device. The server stores it, it never infers. */
+/** Model 1 verdict and Model 2 verdict produced on the device. The server stores them. */
 export type ScanClassification = {
   conditionCode: string;
   confidence: number;
   model2Version: string;
+  model1Version: string;
 };
 
 export type ScanPhotoSource = { uri: string; headers?: Record<string, string> };
@@ -119,6 +120,7 @@ export async function submitScan(uri: string, clientId = randomUUID(), beforeUpl
               ...(classification ? {
                 condition_code: classification.conditionCode,
                 confidence: String(classification.confidence),
+                model1_version: classification.model1Version,
                 model2_version: classification.model2Version,
               } : {}),
             },
@@ -172,6 +174,7 @@ export async function submitScan(uri: string, clientId = randomUUID(), beforeUpl
     if (classification) {
       form.append('condition_code', classification.conditionCode);
       form.append('confidence', String(classification.confidence));
+      form.append('model1_version', classification.model1Version);
       form.append('model2_version', classification.model2Version);
     }
     const response = await fetch(processed.uri);

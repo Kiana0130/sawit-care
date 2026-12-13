@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -35,7 +35,13 @@ export default function RegisterScreen() {
 
     setSubmitting(true);
     void register(nama.trim(), email.trim(), password)
-      .then(() => showMessage('Pendaftaran berhasil', 'Akun berhasil dibuat. Anda sudah masuk ke Sawit Care.'))
+      .then(() => {
+        showMessage(
+          'Cek email Anda',
+          `Kami mengirim tautan konfirmasi ke ${email.trim()}. Buka tautan itu dulu, lalu login. Periksa juga folder spam.`,
+        );
+        router.replace('/login');
+      })
       .catch((error: unknown) => showMessage('Registrasi gagal', getApiErrorMessage(error, 'Tidak dapat terhubung ke server.')))
       .finally(() => setSubmitting(false));
   };
@@ -45,7 +51,7 @@ export default function RegisterScreen() {
       <View style={styles.card}>
         <Text style={styles.logo}>Sawit Care</Text>
         <Text style={styles.title}>Buat Akun Baru</Text>
-        <Text style={styles.subtitle}>Daftarkan diri Anda untuk mulai merawat kebun.</Text>
+        <Text style={styles.subtitle}>Daftarkan diri Anda untuk mulai merawat kebun. Kami akan mengirim tautan konfirmasi ke email Anda.</Text>
 
         <Text style={styles.label}>Nama Lengkap</Text>
         <TextInput autoComplete="name" onChangeText={setNama} placeholder="Masukkan nama lengkap" placeholderTextColor="#9E9E9E" style={styles.input} value={nama} />

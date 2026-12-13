@@ -6,7 +6,28 @@ import { getScanPhoto, releaseScanPhoto, type ScanItem, type ScanPhotoSource } f
 import { loadTreeTimeline, type TreeTimelinePage } from '@/lib/tree-timeline';
 import { rescanDestination } from '@/lib/tree-rescan';
 
-function TimelinePhoto({ item, number }: { item: ScanItem; number: number }) {
+type Trend = 'IMPROVING' | 'STABLE' | 'WORSENING';
+type ProgressItem = { id: string; previous_scan_id: string; current_scan_id: string; trend: Trend; created_at: string };
+
+const TREND_LABEL: Record<Trend, string> = {
+  IMPROVING: 'Membaik',
+  STABLE: 'Tetap',
+  WORSENING: 'Memburuk',
+};
+
+const TREND_COLOR: Record<Trend, string> = {
+  IMPROVING: '#1B5E20',
+  STABLE: '#5C5C5C',
+  WORSENING: '#B3261E',
+};
+
+function TrendBadge({ trend }: { trend: Trend }) {
+  return <View style={[styles.trendBadge, { borderColor: TREND_COLOR[trend] }]}>
+    <Text style={[styles.trendText, { color: TREND_COLOR[trend] }]}>{`Perubahan: ${TREND_LABEL[trend]}`}</Text>
+  </View>;
+}
+
+function TimelinePhoto({ item, number, trend }: { item: ScanItem; number: number; trend?: Trend }) {
   const [photo, setPhoto] = useState<ScanPhotoSource | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -23,6 +44,7 @@ function TimelinePhoto({ item, number }: { item: ScanItem; number: number }) {
     <Text style={styles.date}>Foto {number}</Text>
     {photo ? <Image source={photo} style={styles.photo} accessibilityLabel="Foto scan" /> : <View style={styles.placeholder}>{failed ? <Text>Foto tidak tersedia</Text> : <ActivityIndicator />}</View>}
     <Text style={styles.date}>{new Date(item.scanned_at).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Makassar' })} WITA</Text>
+    {trend ? <TrendBadge trend={trend} /> : null}
     <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/scan-detail', params: { id: item.id } })} style={styles.actionTarget}><Text style={styles.link}>Lihat detail scan</Text></Pressable>
   </View>;
 }
@@ -35,6 +57,25 @@ export default function TreeTimelineScreen() {
   const [reload, setReload] = useState(0);
   const current = useRef<{ id: string | undefined; active: boolean; paging: boolean } | null>(null);
   const [order, setOrder] = useState<'oldest' | 'newest'>('oldest');
+  const [trends, setTrends] = useState<Record<string, Trend>>({});
+  useEffect(() => {
+    let active = true;
+    if (!id) {
+      // Defer so the reset does not run synchronously inside the effect.
+      const timer = setTimeout(() => { if (active) setTrends({}); }, 0);
+      return () => { active = false; clearTimeout(timer); };
+    }
+    // Trend pairs come from the server; a missing pair simply shows no badge.
+    request<{ items: ProgressItem[] }>(`/trees/${encodeURIComponent(id)}/progress`)
+      .then(value => {
+        if (!active) return;
+        const map: Record<string, Trend> = {};
+        for (const row of value.items) map[row.current_scan_id] = row.trend;
+        setTrends(map);
+      })
+      .catch(() => { if (active) setTrends({}); });
+    return () => { active = false; };
+  }, [id]);
   const changeOrder = (next: 'oldest' | 'newest') => {
     if (next === order) return;
     if (current.current) current.current.active = false;
@@ -65,8 +106,8 @@ export default function TreeTimelineScreen() {
     finally { session.paging = false; if (session.active) setLoading(false); }
   };
   return <ScrollView contentContainerStyle={styles.screen}>
-    <Text style={styles.title}>Timeline foto pohon</Text>
-    <Text style={styles.intro}>Foto scan yang terhubung ke pohon ini, {order === 'oldest' ? 'dari yang paling awal' : 'mulai dengan foto terbaru'}. Belum ada analisis perubahan atau diagnosis AI.</Text>
+    <Text style={styles.title}>Progress pohon</Text>
+    <Text style={styles.intro}>Foto scan yang terhubung ke pohon ini, {order === 'oldest' ? 'dari yang paling awal' : 'mulai dengan foto terbaru'}. Label perubahan dibandingkan dengan pemeriksaan sebelumnya pada pohon yang sama.</Text>
     <View style={styles.orderRow}>
       <Pressable accessibilityRole="button" accessibilityState={{ selected: order === 'oldest' }} onPress={() => changeOrder('oldest')} style={[styles.orderButton, order === 'oldest' && styles.orderSelected]}><Text style={styles.orderText}>Terlama dahulu</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityState={{ selected: order === 'newest' }} onPress={() => changeOrder('newest')} style={[styles.orderButton, order === 'newest' && styles.orderSelected]}><Text style={styles.orderText}>Terbaru dahulu</Text></Pressable>
@@ -74,7 +115,7 @@ export default function TreeTimelineScreen() {
     {id && <Pressable accessibilityRole="button" onPress={() => router.push(rescanDestination(id))} style={styles.actionTarget}><Text style={styles.link}>Foto ulang pohon</Text></Pressable>}
     {result && result.total === 1 && <Text style={styles.intro}>Belum ada progress. Foto ulang pohon untuk memantau perkembangannya.</Text>}
     {result && <Text style={styles.intro}>Menampilkan {result.items.length} dari {result.total} foto.</Text>}
-    {result?.items.map((item, index) => <TimelinePhoto key={item.id} item={item} number={index + 1} />)}
+    {result?.items.map((item, index) => <TimelinePhoto key={item.id} item={item} number={index + 1} trend={trends[item.id]} />)}
     {result && result.items.length === 0 && <Text style={styles.intro}>Belum ada scan untuk pohon ini.</Text>}
     {!!error && <Text accessibilityRole="alert" style={styles.intro}>{error}</Text>}
     {loading && <ActivityIndicator />}
@@ -95,4 +136,6 @@ const styles = StyleSheet.create({ actionTarget: { minWidth: 48, minHeight: 48, 
   photo: { width: '100%', height: 220, borderRadius: 8 },
   placeholder: { height: 220, justifyContent: 'center', alignItems: 'center', backgroundColor: '#E8F5E9' },
   date: { color: '#424242' }, link: { color: '#1B5E20', fontWeight: '700', paddingVertical: 12 },
+  trendBadge: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
+  trendText: { fontSize: 13, fontWeight: '700' },
 });

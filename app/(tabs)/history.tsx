@@ -22,7 +22,7 @@ type ScanItem = Awaited<ReturnType<typeof getScanHistory>>['items'][number];
 const PRIMARY = '#1B5E20';
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'Semua' }, { key: 'healthy', label: 'Sehat' },
-  { key: 'sick', label: 'Sakit' }, { key: 'pending', label: 'Menunggu' },
+  { key: 'sick', label: 'Sakit' }, { key: 'pending', label: 'Belum ditentukan' },
 ];
 
 export default function HistoryScreen() {
@@ -120,7 +120,7 @@ export default function HistoryScreen() {
           <View style={styles.info}>
             <Text style={styles.date}>{date} WITA</Text>
             <Text style={styles.disease}>{item.disease ?? (pending ? 'Belum dapat ditentukan' : healthy ? 'Sehat' : 'Terdeteksi sakit')}</Text>
-            <Text style={styles.confidence}>{item.confidence !== null ? `Keyakinan ${item.confidence.toFixed(1)}%` : 'Hasil belum tersedia.'}</Text>
+            <Text style={styles.confidence}>{item.confidence !== null ? `Keyakinan ${item.confidence.toFixed(1)}%` : 'Belum dapat ditentukan.'}</Text>
           </View>
         </Pressable>
         <Pressable disabled={!!cachedAt || busyId === item.id} accessibilityRole="button" accessibilityLabel="Hapus riwayat" onPress={() => { if (!cachedAt) showConfirm('Hapus riwayat scan?', `Hapus riwayat scan pada ${date} WITA? Tindakan ini tidak dapat dibatalkan.`, 'Hapus', () => { void remove(item.id); }); }} style={styles.deleteButton}>

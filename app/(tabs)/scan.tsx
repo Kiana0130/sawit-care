@@ -9,7 +9,7 @@ import { showConfirm, showMessage, showPermissionDenied } from '@/lib/feedback';
 import { request } from '@/lib/api';
 import { attachScanToTree } from '@/lib/tree-rescan';
 import { ScanApiError, getScanByClientId, type ScanPhotoSource, type ScanClassification } from '@/lib/scan-api';
-import { classifyCondition, topCondition, MODEL2_VERSION } from '@/lib/classify-model';
+import { classifyScan, topCondition, MODEL1_VERSION, MODEL2_VERSION, ModelUnavailableError } from '@/lib/classify-model';
 import { insertScan, getScan, incrementLocalUsage, localUsage } from '@/lib/local-scan-db';
 import { saveLocalPhoto } from '@/lib/scan-photo-store';
 import { syncScan } from '@/lib/scan-sync';
@@ -31,15 +31,14 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
   const [pending, setPending] = useState<string | null>(null);
   const [readyAccount, setReadyAccount] = useState('');
   const [storageError, setStorageError] = useState(false);
-  const [experiment, setExperiment] = useState<{ uri: string; generation: number; scores: Record<string, number> } | null>(null);
-  const [experimentLoading, setExperimentLoading] = useState(false);
+  const [modelNotice, setModelNotice] = useState('');
   useEffect(() => {
     currentAccount.current = account;
     currentSession.current = tokenGeneration;
     let active = true;
     // Reset account-bound state before loading the next account's pending marker.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setReadyAccount(''); setPending(null); setStorageError(false); setImage(null); setExperiment(null); setExperimentLoading(false);
+    setReadyAccount(''); setPending(null); setStorageError(false); setImage(null);
     if (account) pendingScans.get(account).then(value => {
       if (active) { setPending(value); setReadyAccount(account); }
     }).catch(() => { if (active) setStorageError(true); });
@@ -101,22 +100,6 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
     }
   };
 
-  const testModel = () => {
-    if (!image || !account || experimentLoading) return;
-    const selected = image.uri;
-    showConfirm('Uji model eksperimental', 'Foto akan dikirim ke server untuk pengujian. Skor mentah tidak andal dan bukan probabilitas terkalibrasi, bukan diagnosis dan tidak boleh digunakan untuk keputusan atau perawatan. Hasil tidak tersimpan dalam riwayat atau scan; foto dapat diproses sementara di server. Lanjutkan?', 'Kirim untuk uji', () => {
-      if (currentAccount.current !== account || currentSession.current !== tokenGeneration) return;
-      setExperiment(null); setExperimentLoading(true);
-      void import('@/lib/experimental-classify').then(module => module.classifyExperimental(selected, tokenGeneration)).then(scores => {
-        if (currentAccount.current === account && currentSession.current === tokenGeneration) setExperiment({ uri: selected, generation: tokenGeneration, scores });
-      }).catch((error: unknown) => {
-        if (currentAccount.current !== account || currentSession.current !== tokenGeneration) return;
-        const status = error && typeof error === 'object' && 'status' in error ? error.status : 0;
-        showMessage('Uji eksperimental gagal', status === 404 ? 'Fitur eksperimen dinonaktifkan atau tidak tersedia di server.' : status === 503 ? 'Model eksperimental tidak tersedia di server.' : status === 401 ? 'Sesi berakhir. Silakan login kembali.' : 'Foto atau layanan tidak dapat diproses. Periksa koneksi dan coba lagi.');
-      }).finally(() => { if (currentAccount.current === account && currentSession.current === tokenGeneration) setExperimentLoading(false); });
-    });
-  };
-
   const submit = async () => {
     if (!account || readyAccount !== account || pending || storageError) return;
     if (!image) {
@@ -143,18 +126,29 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
         return;
       }
       if (currentAccount.current !== account) return;
-      // Model 2 runs on the device (SRS 1.3.1). Model 1 is not available yet, so
-      // every photo is treated as an oil-palm leaf per the current product decision.
+      // SRS 1.3.1: Model 1 validates the photo, then Model 2 classifies it.
       let classification: ScanClassification | undefined;
+      let rejected = false;
       try {
-        const scores = await classifyCondition(image.uri);
-        const top = topCondition(scores);
-        classification = { conditionCode: top.condition, confidence: top.confidence, model2Version: MODEL2_VERSION };
-      } catch {
-        // A missing model or an unreadable image must not block saving the photo.
+        const result = await classifyScan(image.uri);
+        if (!result.palmLeaf) {
+          rejected = true;
+        } else {
+          const top = topCondition(result.scores);
+          classification = { conditionCode: top.condition, confidence: top.confidence, model2Version: MODEL2_VERSION, model1Version: MODEL1_VERSION };
+        }
+      } catch (error) {
+        // Expo Go has no TFLite native module; keep saving so the rest of the flow is testable.
+        if (error instanceof ModelUnavailableError) setModelNotice('Model AI hanya tersedia di development build. Scan tetap disimpan tanpa hasil klasifikasi.');
         classification = undefined;
       }
       if (currentAccount.current !== account) return;
+      if (rejected) {
+        // Rejected photos are never saved and never consume quota.
+        setLoading(false);
+        showMessage('Foto bukan daun sawit', 'Model validasi tidak mengenali daun kelapa sawit pada foto ini. Ambil foto daun yang jelas dan memenuhi seluruh bingkai.');
+        return;
+      }
 
       // Save locally first, then sync (SDD 3.2 offline-first).
       const clientId = randomUUID();
@@ -167,6 +161,7 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
         conditionCode: classification?.conditionCode ?? null,
         resultStatus: classification ? 'CLASSIFIED' : 'UNDETERMINED',
         confidence: classification?.confidence ?? null,
+        model1Version: classification?.model1Version ?? null,
         model2Version: classification?.model2Version ?? null,
         scannedAt: new Date().toISOString(),
         photoLocalUri: photoUri,
@@ -214,7 +209,6 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
       <Text style={styles.headerTitle}>Pindai Daun Sawit</Text>
-      <Text style={styles.prototypeNote}>Untuk memeriksa kiriman yang belum pasti, penanda pemulihan berisi ID scan dan bila ada ID pohon disimpan di perangkat, bukan foto. Di browser data ini tidak terenkripsi dan dapat dibaca pengguna perangkat atau skrip situs; jangan gunakan perangkat bersama. Di aplikasi, data dilindungi penyimpanan aman perangkat. Keluar akun tidak menghapus penanda yang belum selesai; penanda dihapus setelah pemulihan berhasil, penolakan pasti, atau Anda memilih mulai ulang dengan risiko duplikat. Menghapus data browser atau uninstall dapat menghilangkan pemulihan (di iOS data dapat tetap tersimpan setelah uninstall).</Text>
       {storageError && <Text>Penyimpanan tidak tersedia. Tutup dan buka kembali layar ini sebelum mengirim scan.</Text>}
       {pending && readyAccount === account && <View style={styles.pendingCard}>
         <Text style={styles.pendingNotice}>Status scan sebelumnya belum pasti. Periksa status atau riwayat sebelum membuat scan baru.</Text>
@@ -227,16 +221,14 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
       </View> : <View style={styles.imageContainer}>
         {image ? <Image source={{ uri: image.uri }} style={styles.image} /> : <View style={styles.placeholder}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor="#9E9E9E" size={48} /><Text style={styles.placeholderText}>Belum ada foto dipilih</Text></View>}
       </View>}
-      <View style={styles.hint}><SymbolView name={{ ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }} tintColor="#616161" size={16} /><Text style={styles.hintText}>Foto dari dekat bagian daun yang ingin diperiksa, bukan seluruh pohon atau pelepah. Isi sebagian besar bingkai dengan bagian tersebut; sertakan area yang berubah warna dan sekitarnya. Gunakan cahaya cukup tanpa silau, ketuk untuk fokus bila tersedia, dan pegang kamera stabil. Periksa hasilnya; ambil ulang jika buram.</Text></View>
-      <Text style={styles.prototypeNote}>Pemeriksaan kualitas belum terkalibrasi: foto yang baik bisa ditolak dan foto yang buruk bisa lolos. Pemeriksaan tidak memastikan adanya daun atau kelayakan diagnosis.</Text>
+      <View style={styles.hint}><SymbolView name={{ ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }} tintColor="#616161" size={16} /><Text style={styles.hintText}>Foto dari dekat bagian daun yang bermasalah. Penuhi bingkai, pastikan fokus dan cahaya cukup.</Text></View>
       <View style={styles.buttonRow}>
         <Pressable accessibilityRole="button" style={[styles.buttonSecondary, styles.buttonHalf]} onPress={takePhoto}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Ambil Foto</Text></Pressable>
         <Pressable accessibilityRole="button" style={[styles.buttonSecondary, styles.buttonHalf]} onPress={pickImage}><SymbolView name={{ ios: 'photo', android: 'photo_library', web: 'photo_library' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Galeri</Text></Pressable>
       </View>
-      <Pressable accessibilityRole="button" accessibilityState={{ disabled: !image || !account || experimentLoading }} disabled={!image || !account || experimentLoading} style={[styles.buttonSecondary, (!image || !account || experimentLoading) && styles.buttonDisabled]} onPress={testModel}><Text style={styles.buttonSecondaryText}>{experimentLoading ? 'Menguji model...' : 'Uji model eksperimental (opsional)'}</Text></Pressable>
-      {experiment && image?.uri === experiment.uri && tokenGeneration === experiment.generation && <View style={styles.pendingCard}><Text style={styles.pendingNotice}>Skor mentah eksperimen — tidak andal, bukan probabilitas terkalibrasi dan bukan diagnosis. Jangan gunakan untuk keputusan atau perawatan. Hasil tidak tersimpan.</Text>{Object.entries(experiment.scores).map(([name, score]) => <Text key={name}>{name}: {score.toFixed(6)}</Text>)}</View>}
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitDisabled }} style={({ pressed }) => [styles.buttonPrimary, submitDisabled && styles.buttonDisabled, pressed && !submitDisabled && styles.pressed]} onPress={submit} disabled={submitDisabled}><SymbolView name={{ ios: 'square.and.arrow.up', android: 'upload', web: 'upload' }} tintColor="#FFFFFF" size={19} /><Text style={styles.buttonPrimaryText}>Analisis & Simpan</Text></Pressable>
-      <Text style={styles.prototypeNote}>Model klasifikasi berjalan di perangkat. Hasil dan tingkat keyakinan ditampilkan di halaman hasil; di bawah 75% hasil dinyatakan belum dapat ditentukan.</Text>
+      <Text style={styles.prototypeNote}>Model berjalan di perangkat. Hasil hanya untuk daun yang difoto, bukan diagnosis seluruh pohon.</Text>
+      {!!modelNotice && <Text accessibilityRole="alert" style={styles.modelNotice}>{modelNotice}</Text>}
     </ScrollView>
   );
 }
@@ -257,4 +249,5 @@ const styles = StyleSheet.create({
   hint: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', marginBottom: 24 }, hintText: { color: '#616161', flex: 1, fontSize: 13, textAlign: 'center' }, buttonRow: { flexDirection: 'row', gap: 12, marginBottom: 12 }, buttonHalf: { flex: 1 },
   buttonPrimary: { alignItems: 'center', backgroundColor: PRIMARY, flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 8, paddingVertical: 16, borderRadius: 12 }, buttonSecondary: { alignItems: 'center', backgroundColor: '#FFF', flexDirection: 'row', gap: 8, justifyContent: 'center', paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: '#E0E0E0' }, buttonPrimaryText: { color: '#FFF', fontSize: 16, fontWeight: '800' }, buttonSecondaryText: { color: PRIMARY, fontSize: 15, fontWeight: '700' }, pressed: { opacity: 0.8 },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F5F5F5', padding: 24 }, loadingText: { fontSize: 18, fontWeight: '700', color: PRIMARY, marginTop: 16 }, loadingSubtext: { fontSize: 14, color: '#757575', marginTop: 8, textAlign: 'center', paddingHorizontal: 20 }, prototypeNote: { color: '#757575', fontSize: 12, marginTop: 14, textAlign: 'center' },
+  modelNotice: { color: '#8D6E00', backgroundColor: '#FFF8E8', borderColor: '#B86E00', borderWidth: 1, borderRadius: 10, fontSize: 13, lineHeight: 19, marginTop: 12, padding: 12, textAlign: 'center' },
 });

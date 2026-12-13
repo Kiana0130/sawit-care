@@ -62,7 +62,7 @@ function Dashboard({ userId, offline }: { userId: string; offline: boolean }) {
       {quota && <Text style={styles.summaryPeriod}>{quota.plan === 'pro' ? 'Seluruh riwayat scan' : '7 hari terakhir'}</Text>}
       <View style={styles.statsRow}>
         <Pressable accessibilityRole="button" accessibilityLabel="Lihat riwayat scan" onPress={() => router.push('/(tabs)/history')} style={styles.statCard}><SymbolView name={{ ios: 'viewfinder', android: 'center_focus_strong', web: 'center_focus_strong' }} tintColor={PRIMARY} size={20} /><Text style={styles.statValue}>{summary?.data.total_scans ?? '—'}</Text><Text style={styles.statLabel}>Total Scan</Text></Pressable>
-        <View style={styles.statCard}><SymbolView name={{ ios: 'clock', android: 'schedule', web: 'schedule' }} tintColor="#757575" size={20} /><Text style={styles.statValue}>{summary?.data.pending_scans ?? '—'}</Text><Text style={styles.statLabel}>Menunggu AI</Text></View>
+        <View style={styles.statCard}><SymbolView name={{ ios: 'questionmark.circle', android: 'help', web: 'help' }} tintColor="#757575" size={20} /><Text style={styles.statValue}>{summary?.data.pending_scans ?? '—'}</Text><Text style={styles.statLabel}>Belum ditentukan</Text></View>
       </View>
       <View style={styles.graphCard}>
         <Text style={styles.graphTitle}>Grafik Scan</Text>
@@ -72,10 +72,10 @@ function Dashboard({ userId, offline }: { userId: string; offline: boolean }) {
           <Text style={styles.graphText}>Belum ada scan pada periode ini.</Text>
         ) : (
           <>
-            <Text style={styles.graphText}>Menunggu AI merupakan bagian dari total scan, bukan diagnosis.</Text>
+            <Text style={styles.graphText}>Belum ditentukan berarti hasil model di bawah 75% atau model tidak tersedia. Ini bukan diagnosis.</Text>
             {([
               { label: 'Total scan', count: summary.data.total_scans },
-              { label: 'Menunggu AI', count: summary.data.pending_scans },
+              { label: 'Belum ditentukan', count: summary.data.pending_scans },
             ]).map(item => (
               <View key={item.label} accessible accessibilityLabel={`${item.label}: ${item.count} scan`} style={styles.graphRow}>
                 <View style={styles.row}><Text style={styles.graphText}>{item.label}</Text><Text style={styles.graphCount}>{item.count}</Text></View>
@@ -86,7 +86,7 @@ function Dashboard({ userId, offline }: { userId: string; offline: boolean }) {
         )}
       </View>
       <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/scan')} style={styles.scanButton}><Text style={styles.scanButtonText}>Scan Sekarang</Text></Pressable>
-      <View style={styles.infoCard}><Text style={styles.infoTitle}>Status analisis foto</Text><Text style={styles.infoText}>Foto daun tersimpan dengan status menunggu model AI. Hasil diagnosis belum tersedia.</Text></View>
+      <View style={styles.infoCard}><Text style={styles.infoTitle}>Cara memakai hasil scan</Text><Text style={styles.infoText}>Hasil klasifikasi hanya menggambarkan bagian daun yang difoto, bukan kondisi seluruh pohon. Gunakan foto ulang dari sudut dan jarak yang sama untuk memantau perkembangan.</Text></View>
     </ScrollView>
   );
 }

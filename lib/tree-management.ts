@@ -9,7 +9,8 @@ export function createTreeManager(request: Request) {
     remove: (id: string) => request<void>(`/trees/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     async update(id: string, input: { name: string; latitude: string; longitude: string }) {
       const name = input.name.trim();
-      if (!name || name.length > 100) throw new Error('Nama pohon harus terdiri dari 1–100 karakter.');
+      if (!name) throw new Error('Nama pohon wajib diisi.');
+      if (name.length > 100) throw new Error('Nama pohon maksimal 100 karakter.');
       const latitude = Number(input.latitude), longitude = Number(input.longitude);
       if (!input.latitude.trim() || !input.longitude.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) throw new Error('Koordinat tidak valid.');
       return request<TreeDetail>(`/trees/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name, latitude, longitude }) });

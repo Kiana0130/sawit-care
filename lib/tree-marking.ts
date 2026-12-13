@@ -32,7 +32,8 @@ export function createTreeMarker(deps: Dependencies) {
           } catch { throw new Error('Data penandaan tersimpan tidak valid. Hubungi dukungan.'); }
         } else {
           const trimmed = name.trim();
-          if (!trimmed || trimmed.length > 100) throw new Error('Nama pohon harus terdiri dari 1–100 karakter.');
+          if (!trimmed) throw new Error('Nama pohon wajib diisi sebelum menandai lokasi.');
+          if (trimmed.length > 100) throw new Error('Nama pohon maksimal 100 karakter.');
           operation = { id: deps.randomId(), scanId, name: trimmed, ...await deps.locate() };
           await deps.storage.set(key, JSON.stringify(operation));
         }

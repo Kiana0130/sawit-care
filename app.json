@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "sawit-care",
+    "name": "Sawit Care",
     "slug": "sawit-care",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,9 +8,11 @@
     "scheme": "sawitcare",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.kiana1.sawitcare"
     },
     "android": {
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -22,7 +24,12 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
       ],
-      "package": "com.kiana1.sawitcare"
+      "package": "com.kiana1.sawitcare",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyDH9jHOwqKIwsJwPVMthZXHuFmFTzfYnjk"
+        }
+      }
     },
     "web": {
       "bundler": "metro",

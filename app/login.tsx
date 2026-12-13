@@ -3,7 +3,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleShee
 import { Link, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 
-import { getApiErrorMessage } from '@/lib/api';
+import { getApiErrorMessage, resendVerification } from '@/lib/api';
 import { showMessage } from '@/lib/feedback';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -15,6 +15,8 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [unverified, setUnverified] = useState(false);
+  const [resending, setResending] = useState(false);
   const { login } = useAuth();
 
   const masuk = () => {
@@ -27,10 +29,23 @@ export default function LoginScreen() {
       return;
     }
     setSubmitting(true);
+    setUnverified(false);
     void login(email.trim(), password)
       .then(() => showMessage('Login berhasil', `Selamat datang kembali, ${email.trim()}.`))
-      .catch((error: unknown) => showMessage('Login gagal', getApiErrorMessage(error, 'Tidak dapat terhubung ke server.')))
+      .catch((error: unknown) => {
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'EMAIL_NOT_VERIFIED') setUnverified(true);
+        showMessage('Login gagal', getApiErrorMessage(error, 'Tidak dapat terhubung ke server.'));
+      })
       .finally(() => setSubmitting(false));
+  };
+
+  const resend = () => {
+    if (resending) return;
+    setResending(true);
+    void resendVerification(email.trim())
+      .then(() => showMessage('Tautan dikirim', 'Jika email terdaftar dan belum dikonfirmasi, tautan baru sudah dikirim. Periksa kotak masuk dan folder spam.'))
+      .catch(() => showMessage('Gagal mengirim', 'Tautan konfirmasi belum dapat dikirim. Coba lagi beberapa saat lagi.'))
+      .finally(() => setResending(false));
   };
 
   return (
@@ -49,6 +64,12 @@ export default function LoginScreen() {
             {showPassword ? <SymbolView name={{ ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }} tintColor={PRIMARY} size={19} /> : <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} tintColor={PRIMARY} size={19} />}
           </Pressable>
         </View>
+        {unverified ? <View style={styles.verifyBox}>
+          <Text accessibilityRole="alert" style={styles.verifyText}>Email Anda belum dikonfirmasi. Buka tautan konfirmasi di email Anda, lalu login lagi.</Text>
+          <Pressable accessibilityRole="button" disabled={resending || !email.trim()} onPress={resend} style={styles.verifyButton}>
+            <Text style={styles.verifyButtonText}>{resending ? 'Mengirim...' : 'Kirim ulang tautan konfirmasi'}</Text>
+          </Pressable>
+        </View> : null}
         <Pressable accessibilityRole="button" accessibilityLabel="Masuk" accessibilityState={{ disabled: submitting }} disabled={submitting} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, submitting && styles.disabled]} onPress={masuk}>
           {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryButtonText}>Masuk</Text>}
         </Pressable>
@@ -68,6 +89,10 @@ const styles = StyleSheet.create({
   title: { color: '#212121', fontSize: 24, fontWeight: '800', marginTop: 22, textAlign: 'center' },
   subtitle: { color: '#757575', fontSize: 14, lineHeight: 20, marginTop: 8, textAlign: 'center' },
   notice: { color: '#17652F', fontSize: 14, lineHeight: 20, marginTop: 16, textAlign: 'center' },
+  verifyBox: { backgroundColor: '#FFF7E4', borderColor: '#F0DDA7', borderWidth: 1, borderRadius: 12, marginTop: 16, padding: 14, gap: 10 },
+  verifyText: { color: '#775300', fontSize: 13, lineHeight: 19 },
+  verifyButton: { alignItems: 'center', borderColor: '#B98A00', borderRadius: 10, borderWidth: 1, justifyContent: 'center', minHeight: 44 },
+  verifyButtonText: { color: '#775300', fontSize: 14, fontWeight: '800' },
   label: { color: '#424242', fontSize: 14, fontWeight: '700', marginBottom: 7, marginTop: 22 },
   input: { borderColor: '#D6D6D6', borderRadius: 10, borderWidth: 1, color: '#212121', fontSize: 15, minHeight: 52, paddingHorizontal: 14 },
   passwordRow: { alignItems: 'center', borderColor: '#D6D6D6', borderRadius: 10, borderWidth: 1, flexDirection: 'row' },

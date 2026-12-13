@@ -51,7 +51,7 @@ export async function syncScan(scan: LocalScan, generation = getSessionGeneratio
       undefined,
       generation,
       scan.conditionCode && scan.confidence !== null
-        ? { conditionCode: scan.conditionCode, confidence: scan.confidence, model2Version: scan.model2Version ?? 'unknown' }
+        ? { conditionCode: scan.conditionCode, confidence: scan.confidence, model2Version: scan.model2Version ?? 'unknown', model1Version: scan.model1Version ?? 'unknown' }
         : undefined,
     );
     await setMetadataStatus(scan.id, 'SYNCED');

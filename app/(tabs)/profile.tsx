@@ -87,7 +87,7 @@ export default function ProfileScreen() {
         <View style={styles.card}>
           <ProfileRow title="Nama lengkap" detail={user?.name ?? '—'} action={() => open('profile')} disabled={!user || busy} />
           <View style={styles.divider} />
-          <View style={styles.row}><View style={styles.rowIcon}><SymbolView name={{ ios: 'envelope', android: 'mail', web: 'mail' }} tintColor="#24733D" size={20} /></View><View style={styles.rowText}><Text style={styles.rowTitle}>Email</Text><Text style={styles.rowDetail}>{user?.email ?? '—'}</Text><Text style={styles.hint}>Perubahan email belum tersedia saat ini.</Text></View></View>
+          <View style={styles.row}><View style={styles.rowIcon}><SymbolView name={{ ios: 'envelope', android: 'mail', web: 'mail' }} tintColor="#24733D" size={20} /></View><View style={styles.rowText}><Text style={styles.rowTitle}>Email</Text><Text style={styles.rowDetail}>{user?.email ?? '—'}</Text><Text style={styles.hint}>Email dipakai untuk login dan tidak dapat diubah dari aplikasi.</Text></View></View>
         </View>
         <Text style={styles.section}>KEAMANAN</Text>
         <View style={styles.card}>
@@ -98,7 +98,8 @@ export default function ProfileScreen() {
         <Text style={styles.section}>BANTUAN</Text>
         <Pressable accessibilityRole="button" onPress={() => router.push('/help')} style={styles.primary}><Text style={styles.primaryText}>Bantuan dan pertanyaan umum</Text></Pressable>
         <Text style={styles.section}>LANGGANAN</Text>
-        <Pressable accessibilityRole="button" disabled={!user || busy} onPress={() => router.push('/payments')} style={styles.primary}><Text style={styles.primaryText}>Pembayaran sandbox & riwayat</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={!user || busy} onPress={() => router.push('/payments')} style={styles.primary}><Text style={styles.primaryText}>{user?.plan === 'pro' ? 'Perpanjang langganan PRO' : 'Upgrade ke PRO'}</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={!user || busy} onPress={() => router.push('/payments')} style={styles.secondaryRow}><Text style={styles.secondaryText}>Riwayat pembelian paket PRO</Text></Pressable>
         {form === 'delete' ? <View style={styles.form}>
           <Text style={styles.formTitle}>Hapus akun permanen</Text>
           <Text style={styles.hint}>Akun, foto dan riwayat scan, pohon, serta riwayat pembayaran akan dihapus dan tidak dapat dipulihkan.</Text>
@@ -134,7 +135,7 @@ export default function ProfileScreen() {
             {fieldErrors.name ? <Text accessibilityRole="alert" style={styles.error}>{fieldErrors.name}</Text> : null}
             <Text style={styles.label}>Email</Text>
             <Text style={styles.rowDetail}>{user?.email}</Text>
-            <Text style={styles.hint}>Perubahan email belum tersedia saat ini.</Text>
+            <Text style={styles.hint}>Email dipakai untuk login dan tidak dapat diubah dari aplikasi.</Text>
           </>}
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void save()} style={[styles.primary, busy && styles.disabled]}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Simpan perubahan</Text>}</Pressable>
@@ -169,6 +170,6 @@ const styles = StyleSheet.create({
   label: { color: '#344C39', fontWeight: '700', marginBottom: 6, marginTop: 16 }, input: { backgroundColor: '#FAFCFA', borderColor: '#CDDCCF', borderRadius: 10, borderWidth: 1, minHeight: 50, paddingHorizontal: 14, color: '#212121' }, hint: { color: '#728176', marginTop: 5, fontSize: 12 },
   passwordRow: { alignItems: 'center', backgroundColor: '#FAFCFA', borderColor: '#CDDCCF', borderRadius: 10, borderWidth: 1, flexDirection: 'row' }, passwordInput: { color: '#212121', flex: 1, minHeight: 50, paddingHorizontal: 14 }, visibility: { minWidth: 48, alignItems: 'center', justifyContent: 'center', minHeight: 48, paddingHorizontal: 12 },
   error: { color: '#B3261E', marginTop: 12 }, success: { color: '#17652F', marginTop: 16 },
-  primary: { alignItems: 'center', backgroundColor: '#206B38', borderRadius: 10, justifyContent: 'center', minHeight: 50, marginTop: 20 }, primaryText: { color: '#FFF', fontWeight: '800' }, cancel: { alignItems: 'center', justifyContent: 'center', minHeight: 48 }, cancelText: { color: '#526357', fontWeight: '700' },
+  primary: { alignItems: 'center', backgroundColor: '#206B38', borderRadius: 10, justifyContent: 'center', minHeight: 50, marginTop: 20 },  primaryText: { color: '#FFF', fontWeight: '800' }, secondaryRow: { alignItems: 'center', borderColor: '#C9DCCB', borderRadius: 10, borderWidth: 1, justifyContent: 'center', marginTop: 10, minHeight: 48 }, secondaryText: { color: '#206B38', fontWeight: '700' }, cancel: { alignItems: 'center', justifyContent: 'center', minHeight: 48 }, cancelText: { color: '#526357', fontWeight: '700' },
   logout: { alignItems: 'center', borderColor: '#E9C8C6', backgroundColor: '#FFF', borderRadius: 12, borderWidth: 1, justifyContent: 'center', marginTop: 28, minHeight: 52 }, logoutText: { color: '#B3261E', fontWeight: '800' }, disabled: { opacity: 0.55 },
 });

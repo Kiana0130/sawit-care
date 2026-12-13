@@ -6,7 +6,29 @@ export type Payment = {
   granted_until: string | null;
   created_at: string;
   amount: number | null;
+  plan_code: string | null;
+  plan_name: string | null;
+  duration_days: number | null;
 };
+
+export type Plan = {
+  plan_code: string;
+  name: string;
+  duration_days: number;
+  price: number;
+  price_per_month: number;
+  savings: number;
+};
+
+export function planPriceLabel(plan: Plan): string {
+  return `Rp${new Intl.NumberFormat('id-ID').format(plan.price)}`;
+}
+
+export function planDurationLabel(plan: Plan): string {
+  const months = Math.round(plan.duration_days / 30);
+  if (months >= 12) return `${Math.round(months / 12)} tahun`;
+  return `${months} bulan`;
+}
 
 export function paymentAmountLabel(amount: number | null): string {
   return amount == null ? 'Jumlah tidak tersedia' : `Rp${new Intl.NumberFormat('id-ID').format(amount)}`;
@@ -25,7 +47,8 @@ type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export function createPaymentClient(request: Request) {
   return {
-    create: (clientId: string) => request<Payment>('/payments', { method: 'POST', body: JSON.stringify({ client_id: clientId }) }),
+    plans: () => request<{ items: Plan[] }>('/payments/plans'),
+    create: (clientId: string, planCode: string) => request<Payment>('/payments', { method: 'POST', body: JSON.stringify({ client_id: clientId, plan_code: planCode }) }),
     recover: (clientId: string) => request<Payment>('/payments/recover', { method: 'POST', body: JSON.stringify({ client_id: clientId }) }),
     history: () => request<{ items: Payment[] }>('/payments'),
     status: (orderId: string) => request<Payment>(`/payments/${encodeURIComponent(orderId)}`),

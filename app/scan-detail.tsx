@@ -10,6 +10,7 @@ import { showPermissionDenied } from '@/lib/feedback';
 import { loadTreeDetail, type TreeDetail } from '@/lib/tree-detail';
 import { createTreeManager } from '@/lib/tree-management';
 import { attachScanToTree } from '@/lib/tree-rescan';
+import { treeTimelineDestination } from '@/lib/tree-timeline';
 import { useAuth } from '@/providers/auth-provider';
 import { readCache } from '@/lib/offline-storage';
 import { cacheTimeWita } from '@/lib/offline-cache';
@@ -38,6 +39,7 @@ export default function ScanDetailScreen() {
   const [cacheOwner, setCacheOwner] = useState<string | undefined>(undefined);
   const [, setClockTick] = useState(0);
   const [name, setName] = useState('');
+  const [nameError, setNameError] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [notice, setNotice] = useState('');
@@ -107,6 +109,9 @@ export default function ScanDetailScreen() {
 
   const mark = async () => {
     if (readOnly || !id || !user?.id || busyRef.current) return;
+    // Validate before touching GPS so an empty name never starts a tree attempt.
+    if (!name.trim()) { setNameError('Nama pohon wajib diisi sebelum menandai lokasi.'); return; }
+    setNameError('');
     busyRef.current = true;
     setBusy(true); setNotice('');
     try {
@@ -188,6 +193,7 @@ export default function ScanDetailScreen() {
           <Text style={styles.locationText}>Lintang: {tree.latitude}</Text>
           <Text style={styles.locationText}>Bujur: {tree.longitude}</Text>
           <Text style={styles.meta}>Koordinat tersimpan dari lokasi perangkat saat penandaan; ketepatan GPS dapat berbeda.</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Lihat progress pohon ${tree.name}`} onPress={() => router.push(treeTimelineDestination(tree.id))} style={styles.actionTarget}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
         </View> : null}
         {treeError ? <><Text accessibilityRole="alert" style={styles.body}>{treeError}</Text><Pressable accessibilityRole="button" onPress={() => setTreeRetry(value => value + 1)} style={styles.retry}><Text style={styles.link}>Coba lagi</Text></Pressable></> : null}
       </> : user?.plan !== 'pro' ? <><Text style={styles.body}>Penandaan lokasi tersedia untuk PRO.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/payments')} style={styles.actionTarget}><Text style={styles.link}>Lihat paket PRO</Text></Pressable></> : <>
@@ -198,7 +204,8 @@ export default function ScanDetailScreen() {
         {moreTrees ? <Pressable accessibilityRole="button" disabled={listBusy || busy} onPress={() => { void loadTrees(); }} style={styles.retry}><Text style={styles.link}>{listBusy ? 'Memuat...' : treePage ? 'Muat pohon lainnya' : 'Pilih pohon yang ada'}</Text></Pressable> : !trees.length ? <Text style={styles.body}>Belum ada pohon tersimpan.</Text> : null}
         {selectedTree ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void attach(); }} style={[styles.button, busy && styles.disabled]}><Text style={styles.buttonText}>{busy ? 'Menghubungkan...' : 'Hubungkan ke pohon terpilih'}</Text></Pressable> : null}
         <Text style={styles.body}>Berdiri di dekat pohon. Lokasi perangkat akan digunakan hanya saat Anda menekan tombol.</Text>
-        <TextInput accessibilityLabel="Nama pohon" placeholder="Nama pohon" value={name} onChangeText={setName} maxLength={100} editable={!busy && !marker.pendingTreeId()} style={styles.input} />
+        <TextInput accessibilityLabel="Nama pohon" placeholder="Nama pohon" value={name} onChangeText={value => { setName(value); if (nameError) setNameError(''); }} maxLength={100} editable={!busy && !marker.pendingTreeId()} style={[styles.input, !!nameError && styles.inputError]} />
+        {!!nameError && <Text accessibilityRole="alert" style={styles.inputErrorText}>{nameError}</Text>}
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void mark(); }} style={[styles.button, busy && styles.disabled]}><Text style={styles.buttonText}>{busy ? 'Menyimpan...' : marker.pendingTreeId() ? 'Coba lagi' : 'Tandai lokasi pohon'}</Text></Pressable>
       </>}
       {!!notice && <Text accessibilityLiveRegion="polite" style={styles.body}>{notice}</Text>}
@@ -210,6 +217,8 @@ const styles = StyleSheet.create({ actionTarget: { minWidth: 48, minHeight: 48, 
   screen: { flexGrow: 1, backgroundColor: '#F5F5F5', padding: 20, paddingTop: 32 },
   locationCard: { marginTop: 12, padding: 16, borderRadius: 12, backgroundColor: '#FFFFFF' }, locationName: { color: '#173D27', fontWeight: '800', fontSize: 17 }, locationText: { color: '#424242', marginTop: 8 }, retry: { minHeight: 48, justifyContent: 'center' },
   input: { borderWidth: 1, borderColor: '#BDBDBD', borderRadius: 8, padding: 12, marginTop: 12, backgroundColor: '#fff' },
+  inputError: { borderColor: '#B3261E', borderWidth: 2 },
+  inputErrorText: { color: '#B3261E', fontSize: 13, marginTop: 6 },
   button: { backgroundColor: PRIMARY, borderRadius: 8, padding: 14, marginTop: 12, alignItems: 'center' },
   disabled: { opacity: 0.5 }, buttonText: { color: '#fff', fontWeight: '700' }, link: { color: PRIMARY, marginTop: 12, fontWeight: '700' },
   state: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },

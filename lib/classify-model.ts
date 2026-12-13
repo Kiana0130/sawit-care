@@ -1,11 +1,10 @@
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { loadTensorflowModel, type TensorflowModel } from 'react-native-fast-tflite';
 import { decode } from 'jpeg-js';
 import { Platform } from 'react-native';
 
 // Model 2 (condition classification). Input 1x224x224x3 float32, RGB 0-255; output 1x7 softmax.
-// Class order from backend/app/services/experimental_tflite.py (provided model metadata).
+// Class order from the model's supplied metadata (assets/models-model2.tflite).
 export const CONDITION_CLASSES = [
   'Fusarium_Wilt',
   'Leaf_Spot',
@@ -22,14 +21,55 @@ export type ClassificationScores = Record<ConditionClass, number>;
 /** Stored with every scan (SDD 3.3.3 scans.model2_version). */
 export const MODEL2_VERSION = 'sawitcare_mobilenetv3small_v3_float16';
 
+// Model 1 (palm-leaf validation). Input 1x224x224x3 float32, RGB 0-255;
+// output 1x1 float32 sigmoid = probability of PALM_LEAF (assets/models-model1-classes.json).
+export const MODEL1_VERSION = 'model1_palm_leaf';
+
+/**
+ * Below this, Model 1 rejects the photo and the scan stops (SRS 1.3.1).
+ * Calibrated on available samples: a real palm leaf scored 0.999, while a
+ * keyboard photo scored 0.418 and a table screenshot 0.496. 0.7 keeps a safe
+ * margin. NFR-16 still requires recalibration on a labelled test set.
+ */
+export const PALM_LEAF_THRESHOLD = 0.7;
+
 const INPUT_SIDE = 224;
 const OUTPUT_COUNT = CONDITION_CLASSES.length;
 
-let modelPromise: Promise<TensorflowModel> | undefined;
+type TfliteModule = typeof import('react-native-fast-tflite');
+type TfliteModel = Awaited<ReturnType<TfliteModule['loadTensorflowModel']>>;
 
-function loadModel(): Promise<TensorflowModel> {
-  modelPromise ??= loadTensorflowModel(require('../assets/models-model2.tflite'), []);
+let tflite: Promise<TfliteModule> | undefined;
+let modelPromise: Promise<TfliteModel> | undefined;
+let validationModelPromise: Promise<TfliteModel> | undefined;
+
+/** Raised when the native runtime is missing, e.g. inside Expo Go. */
+export class ModelUnavailableError extends Error {
+  constructor() {
+    super('Runtime model AI tidak tersedia pada build ini. Gunakan development build.');
+    this.name = 'ModelUnavailableError';
+  }
+}
+
+/**
+ * Loaded lazily so Expo Go (which lacks the TFLite native module) can still open
+ * the scan screen instead of crashing at import time.
+ */
+async function runtime(): Promise<TfliteModule> {
+  tflite ??= import('react-native-fast-tflite').catch(() => {
+    throw new ModelUnavailableError();
+  });
+  return tflite;
+}
+
+async function loadModel(): Promise<TfliteModel> {
+  modelPromise ??= runtime().then(module => module.loadTensorflowModel(require('../assets/models-model2.tflite'), []));
   return modelPromise;
+}
+
+async function loadValidationModel(): Promise<TfliteModel> {
+  validationModelPromise ??= runtime().then(module => module.loadTensorflowModel(require('../assets/models-model1.tflite'), []));
+  return validationModelPromise;
 }
 
 async function readRgbInput(uri: string): Promise<Float32Array> {
@@ -67,16 +107,55 @@ async function readRgbInput(uri: string): Promise<Float32Array> {
 /** Run Model 2 on a prepared scan image. Returns one score per condition class. */
 export async function classifyCondition(uri: string): Promise<ClassificationScores> {
   const [model, input] = await Promise.all([loadModel(), readRgbInput(uri)]);
+  return runCondition(model, input);
+}
+
+function runCondition(model: TfliteModel, input: Float32Array): Promise<ClassificationScores> {
+  return model.run([input.buffer as ArrayBuffer]).then(([output]) => {
+    const scores = new Float32Array(output);
+    if (scores.length !== OUTPUT_COUNT) throw new Error('Incompatible model output');
+    let sum = 0;
+    for (const value of scores) {
+      if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('Invalid model output');
+      sum += value;
+    }
+    if (Math.abs(sum - 1) > 1e-3) throw new Error('Invalid model output');
+    return Object.fromEntries(CONDITION_CLASSES.map((name, index) => [name, scores[index]])) as ClassificationScores;
+  });
+}
+
+/** Probability that the photo shows an oil-palm leaf, from Model 1 (sigmoid output). */
+export async function palmLeafProbability(uri: string): Promise<number> {
+  const [model, input] = await Promise.all([loadValidationModel(), readRgbInput(uri)]);
   const [output] = await model.run([input.buffer as ArrayBuffer]);
   const scores = new Float32Array(output);
-  if (scores.length !== OUTPUT_COUNT) throw new Error('Incompatible model output');
-  let sum = 0;
-  for (const value of scores) {
-    if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('Invalid model output');
-    sum += value;
+  if (scores.length !== 1) throw new Error('Incompatible validation model output');
+  const value = scores[0];
+  if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('Invalid validation model output');
+  return value;
+}
+
+export type ScanClassificationResult =
+  | { palmLeaf: false; palmLeafScore: number }
+  | { palmLeaf: true; palmLeafScore: number; scores: ClassificationScores };
+
+/**
+ * SRS 1.3.1: Model 1 runs first and gates Model 2. The image is decoded once so
+ * both models receive identical pixels.
+ */
+export async function classifyScan(uri: string): Promise<ScanClassificationResult> {
+  const [validationModel, conditionModel, input] = await Promise.all([
+    loadValidationModel(), loadModel(), readRgbInput(uri),
+  ]);
+  const [rawValidation] = await validationModel.run([input.buffer as ArrayBuffer]);
+  const validationScores = new Float32Array(rawValidation);
+  if (validationScores.length !== 1) throw new Error('Incompatible validation model output');
+  const palmLeafScore = validationScores[0];
+  if (!Number.isFinite(palmLeafScore) || palmLeafScore < 0 || palmLeafScore > 1) {
+    throw new Error('Invalid validation model output');
   }
-  if (Math.abs(sum - 1) > 1e-3) throw new Error('Invalid model output');
-  return Object.fromEntries(CONDITION_CLASSES.map((name, index) => [name, scores[index]])) as ClassificationScores;
+  if (palmLeafScore < PALM_LEAF_THRESHOLD) return { palmLeaf: false, palmLeafScore };
+  return { palmLeaf: true, palmLeafScore, scores: await runCondition(conditionModel, input) };
 }
 
 /** Highest class and its confidence in percent. Caller applies the 75% threshold (SRS 3.1.2). */

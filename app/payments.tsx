@@ -5,15 +5,21 @@ import * as WebBrowser from 'expo-web-browser';
 
 import { ApiError, request } from '@/lib/api';
 import * as attemptStorage from '@/lib/payment-attempt-storage';
-import { createAttemptManager, createPaymentClient, openAuthorizedCheckout, paymentAmountLabel, paymentDateLabel, paymentErrorMessage, paymentGrantLabel, paymentStatusLabel, safeCheckoutUrl, type Payment } from '@/lib/payments';
+import {
+  createAttemptManager, createPaymentClient, openAuthorizedCheckout, paymentAmountLabel, paymentDateLabel,
+  paymentErrorMessage, paymentGrantLabel, paymentStatusLabel, planDurationLabel, planPriceLabel,
+  safeCheckoutUrl, type Payment, type Plan,
+} from '@/lib/payments';
 import { assertServerAuthorized } from '@/lib/network-authorization';
 import { useAuth } from '@/providers/auth-provider';
 
 const api = createPaymentClient(request);
 const attempts = createAttemptManager(attemptStorage, Crypto.randomUUID);
 
-export default function PaymentsScreen() {
+export default function UpgradeScreen() {
   const { user, refreshProfile } = useAuth();
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [selected, setSelected] = useState<string>('pro_1m');
   const [items, setItems] = useState<Payment[]>([]);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -21,6 +27,7 @@ export default function PaymentsScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const hasUncertainCheckout = items.some(item => ['checkout_uncertain', 'pending', 'created'].includes(item.status));
+  const isPro = user?.plan === 'pro';
 
   const history = useCallback(async () => {
     const result = await api.history();
@@ -29,8 +36,12 @@ export default function PaymentsScreen() {
     try { await refreshProfile(); }
     catch { setNotice('Riwayat diperbarui, tetapi profil belum dapat dimuat ulang. Periksa lagi.'); }
   }, [refreshProfile]);
+
   useEffect(() => {
     let active = true;
+    void api.plans().then(result => {
+      if (active) setPlans(result.items);
+    }).catch(() => { if (active) setError('Daftar paket belum dapat dimuat. Periksa koneksi lalu coba lagi.'); });
     void api.history().then(result => {
       if (active) { setItems(result.items); setLoaded(true); }
     }).catch(err => { if (active) setError(paymentErrorMessage(err instanceof ApiError ? err.code : undefined)); });
@@ -43,74 +54,131 @@ export default function PaymentsScreen() {
     try { await action(); }
     catch (err) {
       if (err instanceof ApiError && err.code === 'PAYMENT_CHECKOUT_UNRESOLVED') {
-        setError('Masih ada transaksi yang belum selesai. Muat ulang riwayat dan periksa statusnya.');
+        setError('Masih ada transaksi yang belum selesai. Periksa riwayat pembelian di bawah.');
       } else setError(paymentErrorMessage(err instanceof ApiError ? err.code : undefined));
     }
     finally { lock.current = false; setBusy(false); }
   };
+
   const create = (clientId?: string) => void run(async () => {
     if (!user) return;
-    const payment = await attempts.create(user.id, clientId, api.create);
+    const planCode = selected;
+    const payment = await attempts.create(user.id, clientId, id => api.create(id, planCode));
     setItems(current => [payment, ...current.filter(item => item.order_id !== payment.order_id)]);
-    setNotice('Transaksi dibuat. Buka pembayaran, lalu periksa status secara manual.');
+    setNotice('Transaksi dibuat. Buka halaman pembayaran, lalu periksa status setelah selesai.');
   });
+
   const recover = () => void run(async () => {
     if (!user) return;
     const payment = await attempts.recover(user.id, api.recover);
-    if (!payment) { setNotice('Tidak ada upaya tersimpan di perangkat ini. Muat ulang riwayat.'); return; }
+    if (!payment) { setNotice('Tidak ada transaksi tersimpan di perangkat ini.'); return; }
     setItems(current => [payment, ...current.filter(item => item.order_id !== payment.order_id)]);
     try { await refreshProfile(); }
     catch { setNotice('Transaksi dipulihkan, tetapi profil belum dapat dimuat ulang.'); return; }
-    setNotice('Transaksi dipulihkan. Periksa status server di bawah.');
+    setNotice('Transaksi dipulihkan. Periksa statusnya di riwayat pembelian.');
   });
+
   const open = (payment: Payment) => void run(async () => {
     if (!payment.redirect_url || !safeCheckoutUrl(payment.redirect_url)) throw new Error('invalid checkout URL');
     await openAuthorizedCheckout(payment.redirect_url, assertServerAuthorized, WebBrowser.openBrowserAsync);
-    setNotice('Menutup browser tidak menandakan pembayaran berhasil. Periksa status secara manual.');
+    setNotice('Menutup halaman pembayaran bukan tanda pembayaran berhasil. Tekan "Periksa status" di riwayat pembelian.');
   });
+
   const check = (payment: Payment) => void run(async () => {
     const updated = await api.status(payment.order_id);
     setItems(current => current.map(item => item.order_id === updated.order_id ? updated : item));
     try { await refreshProfile(); }
-    catch { setNotice('Status diperbarui, tetapi profil belum dapat dimuat ulang. Periksa lagi.'); return; }
+    catch { setNotice('Status diperbarui, tetapi profil belum dapat dimuat ulang.'); return; }
     setNotice('Status dan profil diperbarui dari server.');
   });
 
+  const activePlan = plans.find(plan => plan.plan_code === selected);
+
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
     <Text style={styles.eyebrow}>LANGGANAN SAWIT CARE</Text>
-    <Text style={styles.title}>Paket & pembayaran</Text>
-    <Text style={styles.intro}>Kelola paket dan lihat transaksi Anda di sini.</Text>
+    <Text style={styles.title}>{isPro ? 'Perpanjang PRO' : 'Upgrade ke PRO'}</Text>
+    <Text style={styles.intro}>Buka peta pohon, riwayat perkembangan, laporan PDF, dan scan tanpa batas.</Text>
 
-    <View style={styles.planCard}>
-      <View style={styles.planHeader}><Text style={styles.planName}>Sawit Care PRO</Text><Text style={styles.badge}>{user?.plan === 'pro' ? 'AKTIF' : 'PAKET PRO'}</Text></View>
-      <Text style={styles.price}>Rp25.000 <Text style={styles.period}>/ 30 hari</Text></Text>
-      <Text style={styles.planDetail}>Pembayaran sekali untuk 30 hari dan tidak diperpanjang otomatis.</Text>
-      <View style={styles.planDivider} />
-      <Text style={styles.planDetail}>Kuota scan tanpa batas selama masa aktif PRO.</Text>
-      <Text style={styles.planDetail}>Peta pohon, riwayat perkembangan, dan laporan tersedia dengan PRO aktif.</Text>
-      <Pressable accessibilityRole="button" disabled={busy || !loaded || hasUncertainCheckout} style={[styles.button, (busy || !loaded || hasUncertainCheckout) && styles.disabled]} onPress={() => create()}><Text style={styles.buttonText}>{user?.plan === 'pro' ? 'Perpanjang PRO' : 'Pilih paket PRO'}</Text></Pressable>
+    {user?.subscription_end_date ? <View style={styles.activeCard}>
+      <Text style={styles.activeTitle}>PRO aktif</Text>
+      <Text style={styles.activeText}>Berlaku sampai {paymentDateLabel(user.subscription_end_date)}</Text>
+    </View> : null}
+
+    <Text style={styles.sectionTitle}>Pilih paket</Text>
+    {plans.length === 0 ? <ActivityIndicator color="#206B38" style={styles.loading} /> : null}
+    <View style={styles.planGrid}>
+      {plans.map(plan => {
+        const active = plan.plan_code === selected;
+        return <Pressable
+          key={plan.plan_code}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: active, disabled: busy }}
+          disabled={busy}
+          onPress={() => setSelected(plan.plan_code)}
+          style={[styles.planCard, active && styles.planCardActive]}
+        >
+          <View style={styles.planTop}>
+            <Text style={[styles.planName, active && styles.planNameActive]}>{planDurationLabel(plan)}</Text>
+            {plan.savings > 0 ? <Text style={[styles.saveBadge, active && styles.saveBadgeActive]}>{`Hemat Rp${new Intl.NumberFormat('id-ID').format(plan.savings)}`}</Text> : null}
+          </View>
+          <Text style={[styles.planPrice, active && styles.planPriceActive]}>{planPriceLabel(plan)}</Text>
+          <Text style={[styles.planPerMonth, active && styles.planPerMonthActive]}>
+            {`≈ Rp${new Intl.NumberFormat('id-ID').format(plan.price_per_month)} / bulan`}
+          </Text>
+          <Text style={[styles.planDays, active && styles.planDaysActive]}>{`${plan.duration_days} hari`}</Text>
+        </Pressable>;
+      })}
     </View>
+
+    <View style={styles.benefits}>
+      <Text style={styles.benefitsTitle}>Yang Anda dapatkan</Text>
+      <Text style={styles.benefit}>Scan tanpa batas selama masa aktif</Text>
+      <Text style={styles.benefit}>Penandaan lokasi pohon dan peta sebaran</Text>
+      <Text style={styles.benefit}>Riwayat perkembangan pohon</Text>
+      <Text style={styles.benefit}>Ekspor laporan PDF</Text>
+      <Text style={styles.benefitNote}>Sekali bayar, tanpa perpanjangan otomatis.</Text>
+    </View>
+
+    <Pressable
+      accessibilityRole="button"
+      disabled={busy || !loaded || hasUncertainCheckout || !activePlan}
+      onPress={() => create()}
+      style={[styles.payButton, (busy || !loaded || hasUncertainCheckout || !activePlan) && styles.disabled]}
+    >
+      <Text style={styles.payButtonText}>
+        {activePlan ? `Bayar ${planPriceLabel(activePlan)}` : 'Pilih paket'}
+      </Text>
+    </Pressable>
+    {hasUncertainCheckout ? <Text style={styles.warning}>Ada transaksi yang belum selesai. Selesaikan atau periksa statusnya di riwayat pembelian sebelum membayar lagi.</Text> : null}
 
     <View style={styles.sandboxNotice}>
-      <Text style={styles.sandboxTitle}>Simulasi pembayaran (sandbox)</Text>
-      <Text accessibilityRole="alert" style={styles.sandboxText}>Ini hanya simulasi; tidak ada pembayaran nyata. Jangan gunakan rekening bank, kartu, atau dompet digital asli. Gunakan hanya data uji resmi Midtrans.</Text>
+      <Text style={styles.sandboxTitle}>Mode simulasi (sandbox)</Text>
+      <Text accessibilityRole="alert" style={styles.sandboxText}>Pembayaran ini hanya simulasi Midtrans; tidak ada uang yang berpindah. Gunakan data uji resmi, bukan kartu atau rekening asli.</Text>
     </View>
-    <Text style={styles.helpText}>Akses PRO diberikan setelah transaksi simulasi diverifikasi. Setelah menutup halaman pembayaran, periksa status transaksi Anda.</Text>
     {busy ? <ActivityIndicator color="#206B38" style={styles.loading} /> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
 
-    <View style={styles.heading}><View style={styles.headingText}><Text style={styles.subtitle}>Riwayat pembayaran</Text><Text style={styles.caption}>Pantau status transaksi Anda</Text></View><Pressable accessibilityRole="button" disabled={busy} onPress={() => void run(history)} style={styles.refresh}><Text style={styles.link}>Muat ulang</Text></Pressable></View>
-    {loaded && items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Belum ada pembayaran</Text><Text style={styles.caption}>Transaksi Anda akan muncul di sini.</Text></View> : null}
+    <View style={styles.heading}>
+      <View style={styles.headingText}>
+        <Text style={styles.sectionTitle}>Riwayat pembelian</Text>
+        <Text style={styles.caption}>Semua transaksi paket PRO Anda</Text>
+      </View>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void run(history)} style={styles.refresh}><Text style={styles.link}>Muat ulang</Text></Pressable>
+    </View>
+    {loaded && items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Belum ada pembelian</Text><Text style={styles.caption}>Transaksi Anda akan muncul di sini setelah Anda memilih paket.</Text></View> : null}
     {items.map(item => <View key={item.order_id} style={styles.card}>
-      <View style={styles.transactionHeader}><Text style={styles.transactionTitle}>Paket PRO</Text><Text style={styles.status}>{paymentStatusLabel(item.status)}</Text></View>
+      <View style={styles.transactionHeader}>
+        <Text style={styles.transactionTitle}>{item.plan_name ?? 'Paket PRO'}</Text>
+        <Text style={styles.status}>{paymentStatusLabel(item.status)}</Text>
+      </View>
       <Text style={styles.caption}>Tanggal dibuat</Text><Text style={styles.text}>{paymentDateLabel(item.created_at)}</Text>
-      <Text style={styles.caption}>Jumlah transaksi</Text><Text style={styles.text}>{paymentAmountLabel(item.amount)}</Text>
+      <Text style={styles.caption}>Jumlah</Text><Text style={styles.text}>{paymentAmountLabel(item.amount)}</Text>
       <Text style={styles.caption}>ID transaksi</Text><Text selectable style={styles.order}>{item.order_id}</Text>
       <Text style={styles.text}>{paymentGrantLabel(item)}</Text>
-      {item.status === 'checkout_uncertain' ? <Text style={styles.error}>Jangan buat pembayaran baru. Hubungi operator dengan ID order untuk pemeriksaan manual.</Text> : null}
-      {item.redirect_url && ['created', 'pending'].includes(item.status) ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => open(item)} style={styles.action}><Text style={styles.link}>Buka pembayaran sandbox</Text></Pressable> : null}
-      {!item.redirect_url && item.status === 'created' ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => create(item.client_id)} style={styles.action}><Text style={styles.link}>Lanjutkan pembuatan pembayaran</Text></Pressable> : null}
+      {item.status === 'checkout_uncertain' ? <Text style={styles.error}>Jangan buat pembayaran baru. Hubungi operator dengan ID transaksi di atas.</Text> : null}
+      {item.redirect_url && ['created', 'pending'].includes(item.status) ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => open(item)} style={styles.action}><Text style={styles.link}>Lanjutkan pembayaran</Text></Pressable> : null}
+      {!item.redirect_url && item.status === 'created' ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => create(item.client_id)} style={styles.action}><Text style={styles.link}>Selesaikan pembuatan pembayaran</Text></Pressable> : null}
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => check(item)} style={styles.action}><Text style={styles.link}>Periksa status</Text></Pressable>
     </View>)}
     <Pressable accessibilityRole="button" disabled={busy} onPress={recover} style={styles.recover}><Text style={styles.link}>Pulihkan transaksi tersimpan</Text></Pressable>
@@ -123,21 +191,51 @@ const styles = StyleSheet.create({
   eyebrow: { color: '#67816C', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
   title: { fontSize: 27, fontWeight: '800', color: '#173D27', marginTop: 8 },
   intro: { color: '#6E8071', marginTop: 6, lineHeight: 21 },
-  planCard: { marginTop: 24, backgroundColor: '#173D27', borderRadius: 20, padding: 22 },
-  planHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  planName: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', flexShrink: 1 },
-  badge: { color: '#D9F2D7', backgroundColor: '#35664A', overflow: 'hidden', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 6, fontSize: 10, fontWeight: '800' },
-  price: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', marginTop: 22 }, period: { fontSize: 14, color: '#C8DFCD', fontWeight: '600' },
-  planDetail: { color: '#D5E6D6', lineHeight: 21, marginTop: 8 }, planDivider: { height: 1, backgroundColor: '#52735A', marginTop: 18, marginBottom: 4 },
-  button: { marginTop: 22, backgroundColor: '#FFFFFF', minHeight: 50, padding: 14, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }, buttonText: { color: '#206B38', fontWeight: '800' }, disabled: { opacity: 0.5 },
-  sandboxNotice: { marginTop: 18, padding: 16, backgroundColor: '#FFF7E4', borderWidth: 1, borderColor: '#F0DDA7', borderRadius: 12 }, sandboxTitle: { color: '#775300', fontWeight: '800' }, sandboxText: { color: '#775300', lineHeight: 20, marginTop: 5 },
-  helpText: { color: '#728176', lineHeight: 20, fontSize: 13, marginTop: 14 }, loading: { marginTop: 16 },
-  heading: { flexDirection: 'row', alignItems: 'center', marginTop: 30, marginBottom: 12 }, headingText: { flex: 1 }, subtitle: { fontSize: 18, fontWeight: '800', color: '#173D27' }, caption: { color: '#728176', fontSize: 12, marginTop: 5, lineHeight: 18 },
+  activeCard: { marginTop: 18, backgroundColor: '#E7F3E7', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#C3E0C4' },
+  activeTitle: { color: '#17652F', fontWeight: '800' },
+  activeText: { color: '#3C5C43', marginTop: 4 },
+  sectionTitle: { fontSize: 17, fontWeight: '800', color: '#173D27', marginTop: 24 },
+  planGrid: { marginTop: 12, gap: 10 },
+  planCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18, borderWidth: 2, borderColor: '#E7EEE6' },
+  planCardActive: { borderColor: '#206B38', backgroundColor: '#173D27' },
+  planTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  planName: { color: '#173D27', fontSize: 17, fontWeight: '800' },
+  planNameActive: { color: '#FFFFFF' },
+  saveBadge: { color: '#17652F', backgroundColor: '#DFF2DF', overflow: 'hidden', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5, fontSize: 11, fontWeight: '800' },
+  saveBadgeActive: { color: '#173D27', backgroundColor: '#B7E4B9' },
+  planPrice: { color: '#173D27', fontSize: 26, fontWeight: '800', marginTop: 10 },
+  planPriceActive: { color: '#FFFFFF' },
+  planPerMonth: { color: '#6E8071', fontSize: 13, marginTop: 2 },
+  planPerMonthActive: { color: '#C8DFCD' },
+  planDays: { color: '#8A9A8D', fontSize: 12, marginTop: 6 },
+  planDaysActive: { color: '#A8C4AF' },
+  benefits: { marginTop: 20, backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18, borderWidth: 1, borderColor: '#E7EEE6' },
+  benefitsTitle: { color: '#173D27', fontWeight: '800', marginBottom: 8 },
+  benefit: { color: '#526357', lineHeight: 24 },
+  benefitNote: { color: '#728176', fontSize: 12, marginTop: 8 },
+  payButton: { marginTop: 18, backgroundColor: '#206B38', minHeight: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  payButtonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 16 },
+  disabled: { opacity: 0.5 },
+  warning: { color: '#8A5A00', backgroundColor: '#FFF7E4', borderRadius: 10, padding: 12, marginTop: 12, lineHeight: 20 },
+  sandboxNotice: { marginTop: 18, padding: 16, backgroundColor: '#FFF7E4', borderWidth: 1, borderColor: '#F0DDA7', borderRadius: 12 },
+  sandboxTitle: { color: '#775300', fontWeight: '800' },
+  sandboxText: { color: '#775300', lineHeight: 20, marginTop: 5 },
+  loading: { marginTop: 16 },
+  heading: { flexDirection: 'row', alignItems: 'center', marginTop: 30, marginBottom: 12 },
+  headingText: { flex: 1 },
+  caption: { color: '#728176', fontSize: 12, marginTop: 5, lineHeight: 18 },
   refresh: { minHeight: 48, justifyContent: 'center', paddingLeft: 12 },
   card: { backgroundColor: '#FFF', borderRadius: 16, padding: 18, marginTop: 10, borderWidth: 1, borderColor: '#E7EEE6' },
-  transactionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }, transactionTitle: { color: '#173D27', fontWeight: '800', fontSize: 15, flexShrink: 1 }, status: { color: '#206B38', fontWeight: '700', flexShrink: 1, textAlign: 'right' },
-  order: { color: '#344C39', fontSize: 13, marginTop: 3 }, text: { color: '#526357', marginTop: 10, lineHeight: 21 },
-  empty: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, borderWidth: 1, borderColor: '#E7EEE6' }, emptyTitle: { color: '#344C39', fontWeight: '700' },
-  action: { minHeight: 48, justifyContent: 'center', borderTopWidth: 1, borderTopColor: '#EDF2ED', marginTop: 8 }, recover: { minHeight: 48, justifyContent: 'center', alignItems: 'center', marginTop: 12 },
-  link: { color: '#206B38', fontWeight: '700' }, error: { color: '#B3261E', marginTop: 10, lineHeight: 20 }, notice: { color: '#17652F', marginTop: 10, lineHeight: 20 },
+  transactionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 },
+  transactionTitle: { color: '#173D27', fontWeight: '800', fontSize: 15, flexShrink: 1 },
+  status: { color: '#206B38', fontWeight: '700', flexShrink: 1, textAlign: 'right' },
+  order: { color: '#344C39', fontSize: 13, marginTop: 3 },
+  text: { color: '#526357', marginTop: 10, lineHeight: 21 },
+  empty: { backgroundColor: '#FFF', borderRadius: 16, padding: 20, borderWidth: 1, borderColor: '#E7EEE6' },
+  emptyTitle: { color: '#344C39', fontWeight: '700' },
+  action: { minHeight: 48, justifyContent: 'center', borderTopWidth: 1, borderTopColor: '#EDF2ED', marginTop: 8 },
+  recover: { minHeight: 48, justifyContent: 'center', alignItems: 'center', marginTop: 12 },
+  link: { color: '#206B38', fontWeight: '700' },
+  error: { color: '#B3261E', marginTop: 10, lineHeight: 20 },
+  notice: { color: '#17652F', marginTop: 10, lineHeight: 20 },
 });

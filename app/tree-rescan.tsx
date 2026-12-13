@@ -41,7 +41,7 @@ export default function TreeRescanScreen() {
   return <View style={styles.screen}>
     {error ? <><Text accessibilityRole="alert">{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(x => x + 1)} style={styles.actionTarget}><Text style={styles.action}>Coba lagi</Text></Pressable></> : !tree ? <ActivityIndicator /> : <>
       <Text style={styles.title}>Scan ulang: {tree.name}</Text>
-      <Text style={styles.body}>Foto baru disimpan sebagai scan terpisah. Scan akan dihubungkan ke pohon setelah foto tersimpan. Hasil AI belum tersedia.</Text>
+      <Text style={styles.body}>Foto baru disimpan sebagai scan terpisah dan otomatis terhubung ke pohon ini setelah tersimpan.</Text>
       <Text style={styles.body}>Saat mengambil foto, hanya foto terbaru ditampilkan sebagai acuan. Foto lain tetap tersedia di timeline.</Text>
       <Pressable accessibilityRole="button" onPress={() => router.push(treeTimelineDestination(tree.id))} style={styles.actionTarget}><Text style={styles.action}>Lihat semua foto di timeline</Text></Pressable>
       <Pressable accessibilityRole="button" onPress={() => setTakingPhoto(true)} style={styles.actionTarget}><Text style={styles.action}>Ambil atau pilih foto</Text></Pressable>

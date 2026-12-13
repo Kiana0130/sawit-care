@@ -39,6 +39,7 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
   const mapRequestId = useRef(0);
   const [edit, setEdit] = useState<TreeDetail | null>(null);
   const [name, setName] = useState('');
+  const [nameError, setNameError] = useState('');
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number; accuracy: number | null } | null>(null);
@@ -83,7 +84,7 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
 
   function beginEdit(tree: TreeDetail) {
     if (readOnly) return;
-    setUserLocation(null); setEdit(tree); setName(tree.name); setLatitude(String(tree.latitude)); setLongitude(String(tree.longitude));
+    setUserLocation(null); setEdit(tree); setName(tree.name); setNameError(''); setLatitude(String(tree.latitude)); setLongitude(String(tree.longitude));
   }
   async function run(action: () => Promise<void>) {
     if (readOnlyRef.current || busyRef.current) return;
@@ -95,6 +96,8 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
   }
   function save() {
     if (!edit) return;
+    if (!name.trim()) { setNameError('Nama pohon wajib diisi.'); return; }
+    setNameError('');
     void run(async () => { await manager.update(edit.id, { name, latitude, longitude }); try { await readCache.clearUser(userId); } catch { /* best effort */ } setEdit(null); load(data.page); loadMap(); });
   }
   function locate() {
@@ -124,16 +127,17 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
       <Text style={styles.body}>Pohon dipilih</Text>
       <Text style={styles.heading}>{selectedTree.name}</Text>
       <Text style={styles.body}>{selectedTree.latitude}, {selectedTree.longitude}</Text>
-      <Pressable accessibilityRole="button" style={styles.actionTarget} accessibilityLabel={`Lihat timeline foto ${selectedTree.name}`} onPress={() => router.push(treeTimelineDestination(selectedTree.id))}><Text style={styles.link}>Lihat timeline foto</Text></Pressable>
+      <Pressable accessibilityRole="button" style={styles.actionTarget} accessibilityLabel={`Lihat progress pohon ${selectedTree.name}`} onPress={() => router.push(treeTimelineDestination(selectedTree.id))}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
     </View>}
     {pageCache?.source === 'cache' && <Text style={styles.body}>Daftar tersimpan {cacheTimeWita(pageCache.cachedAt)}; mungkin tidak terbaru. Hanya baca.</Text>}
     {loading ? <ActivityIndicator color="#1B5E20" /> : error ? <View><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => load(requestedPage.current)}><Text style={styles.link}>Coba lagi</Text></Pressable></View> : <>
       {data.items.length === 0 && <Text style={styles.body}>Belum ada pohon yang ditandai.</Text>}
       {data.items.map(tree => <View key={tree.id} style={styles.card}>
         <Text style={styles.heading}>{tree.name}</Text><Text style={styles.body}>{tree.latitude}, {tree.longitude}</Text>
-        <Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => router.push(treeTimelineDestination(tree.id))}><Text style={styles.link}>Lihat timeline foto</Text></Pressable>
+        <Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => router.push(treeTimelineDestination(tree.id))}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
         {!readOnly && (edit?.id === tree.id ? <View>
-          <Text style={styles.label}>Nama pohon</Text><TextInput accessibilityLabel="Nama pohon" value={name} onChangeText={setName} maxLength={100} style={styles.input} />
+          <Text style={styles.label}>Nama pohon</Text><TextInput accessibilityLabel="Nama pohon" value={name} onChangeText={value => { setName(value); if (nameError) setNameError(''); }} maxLength={100} style={[styles.input, !!nameError && styles.inputError]} />
+          {!!nameError && <Text accessibilityRole="alert" style={styles.inputErrorText}>{nameError}</Text>}
           <Text style={styles.label}>Latitude</Text><TextInput accessibilityLabel="Latitude" value={latitude} onChangeText={setLatitude} keyboardType="numbers-and-punctuation" style={styles.input} />
           <Text style={styles.label}>Longitude</Text><TextInput accessibilityLabel="Longitude" value={longitude} onChangeText={setLongitude} keyboardType="numbers-and-punctuation" style={styles.input} />
           <Text style={styles.body}>Ketuk peta atau geser penanda pohon untuk memilih koordinat. Lokasi peta adalah perkiraan.</Text>
@@ -157,6 +161,8 @@ const styles = StyleSheet.create({
   label: { color: '#424242', marginTop: 12, marginBottom: 4 },
   card: { backgroundColor: '#fff', borderRadius: 12, padding: 16 },
   input: { borderWidth: 1, borderColor: '#BDBDBD', borderRadius: 8, padding: 10, color: '#212121' },
+  inputError: { borderColor: '#B3261E', borderWidth: 2 },
+  inputErrorText: { color: '#B3261E', fontSize: 13, marginTop: 6 },
   row: { flexDirection: 'row', gap: 24, marginTop: 14 },
   actionTarget: { minWidth: 48, minHeight: 48, justifyContent: 'center' },
   link: { minHeight: 48, minWidth: 48, color: '#1B5E20', fontWeight: '700', paddingVertical: 8 },

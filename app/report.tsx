@@ -32,7 +32,7 @@ export default function ReportScreen() {
   return <ScrollView contentContainerStyle={styles.screen}>
     <Text style={styles.title}>Ekspor Laporan PDF</Text>
     {user?.plan !== 'pro' ? <><Text style={styles.text}>Ekspor laporan tersedia untuk pengguna PRO.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/payments')} style={styles.actionTarget}><Text style={styles.link}>Lihat paket PRO</Text></Pressable></> : <>
-      <Text style={styles.text}>Pilih rentang tanggal WITA. Kedua tanggal termasuk dalam laporan. Laporan membutuhkan koneksi internet; hasil AI masih menunggu.</Text>
+      <Text style={styles.text}>Pilih rentang tanggal WITA. Kedua tanggal termasuk dalam laporan. Laporan dibuat dari data terbaru di server, sehingga membutuhkan koneksi internet.</Text>
       <DatePicker label="Tanggal mulai" value={start} onChange={setStart} disabled={busy} />
       <DatePicker label="Tanggal akhir" value={end} onChange={setEnd} disabled={busy} />
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void generate(); }} style={styles.button}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Generate PDF</Text>}</Pressable>

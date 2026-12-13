@@ -8,8 +8,10 @@ import { openUserGuide } from '../lib/user-guide-core';
 const guideModule = require('../docs/panduan-pengguna.pdf');
 
 const questions = [
-  { question: 'Bagaimana cara melakukan Scan?', answer: 'Buka tab Scan, pilih atau ambil foto daun yang jelas, lalu ikuti petunjuk pada layar. Scan memerlukan koneksi internet. Model AI belum tersedia, sehingga diagnosis belum ditampilkan.' },
-  { question: 'Apa perbedaan paket Gratis dan PRO?', answer: 'Paket Gratis memiliki batas scan harian. PRO menyediakan fitur tambahan seperti peta pohon, pemantauan perkembangan, dan laporan. Ketersediaan fitur dapat bergantung pada kesiapan layanan.' },
+  { question: 'Bagaimana cara melakukan Scan?', answer: 'Buka tab Scan, ambil foto atau pilih dari galeri, lalu tekan Analisis & Simpan. Klasifikasi berjalan langsung di perangkat, sehingga scan tetap dapat dilakukan tanpa koneksi internet selama model dan kuota tersedia.' },
+  { question: 'Apa perbedaan paket Gratis dan PRO?', answer: 'Paket Gratis memiliki batas 5 scan per hari dan riwayat 7 hari terakhir. PRO menyediakan scan tanpa batas, penandaan lokasi pohon, peta sebaran, progress tracking, dan ekspor laporan PDF.' },
+  { question: 'Apa arti hasil "Belum Dapat Ditentukan"?', answer: 'Artinya tingkat keyakinan model di bawah 75%, sehingga sistem tidak menetapkan diagnosis. Ambil foto ulang dengan pencahayaan lebih baik dan bagian daun yang lebih dekat, atau konsultasikan dengan tenaga ahli.' },
+  { question: 'Mengapa hasil scan berbeda saat diambil ulang?', answer: 'Hasil hanya menggambarkan bagian daun yang difoto pada saat itu. Sudut, jarak, dan pencahayaan memengaruhi hasil, jadi gunakan cara pengambilan foto yang sama ketika memantau perkembangan pohon.' },
   { question: 'Mengapa lokasi tidak muncul?', answer: 'Pastikan izin lokasi dan layanan lokasi perangkat aktif. Lokasi yang diperoleh dapat berbeda dari posisi pohon sebenarnya; periksa kembali sebelum menyimpan.' },
   { question: 'Mengapa laporan atau scan tidak dapat dibuat?', answer: 'Pastikan internet tersedia dan coba lagi. Ekspor laporan memerlukan paket PRO dan data yang sesuai dengan rentang tanggal yang dipilih.' },
   { question: 'Apakah hasil aplikasi menggantikan pemeriksaan ahli?', answer: 'Tidak. Hasil deteksi hanya referensi awal dan bukan pengganti konsultasi dengan ahli tanaman.' },

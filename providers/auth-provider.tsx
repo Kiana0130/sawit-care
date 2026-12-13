@@ -123,19 +123,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       router.replace('/(tabs)');
     },
     async register(name, email, password) {
-      const generation = ++session.generation;
-      const pending = apiRegister(name, email, password);
-      const tokenGeneration = getSessionGeneration();
-      const result = await pending;
-      if (generation !== session.generation) return;
-      await identityMutation(generation, async () => { await bindSessionIdentity(tokenGeneration, result.user, result.tokens.refresh_token); });
-      if (generation !== session.generation) return;
-      setLoading(false);
-      session.locked = false;
-      setServerAuthorized(true); setOffline(false);
-      setTokenGeneration(tokenGeneration);
-      setUser(result.user);
-      router.replace('/(tabs)');
+      // No session is created: the confirmation link must be opened first.
+      await apiRegister(name, email, password);
     },
     async updateProfile(name, email) {
       const updated = await apiUpdateProfile(name, email);

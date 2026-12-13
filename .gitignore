@@ -37,6 +37,9 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# pytest (root and backend)
+.pytest_cache/
+
 # generated native folders
 /ios
 /android
@@ -49,5 +52,9 @@ backend/.pytest_cache/
 backend/.mypy_cache/
 backend/.ruff_cache/
 backend/.env
+# Backups of .env hold real credentials (Midtrans, SMTP, JWT) and must never be
+# committed. .env.example is the documented template and stays tracked.
+backend/.env.*
+!backend/.env.example
 backend/uploads/
 backend/*.pyc

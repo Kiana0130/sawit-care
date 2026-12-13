@@ -36,6 +36,7 @@ async function open(): Promise<SQLiteDatabase> {
         condition_code TEXT,
         result_status TEXT NOT NULL,
         confidence REAL,
+        model1_version TEXT,
         model2_version TEXT,
         scanned_at TEXT NOT NULL,
         metadata_sync_status TEXT NOT NULL,
@@ -66,6 +67,11 @@ async function open(): Promise<SQLiteDatabase> {
       );
       CREATE INDEX IF NOT EXISTS ix_sync_queue_created ON sync_queue (created_at);
     `);
+    // Devices that installed before Model 1 existed need the column added.
+    const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(local_scans)');
+    if (!columns.some(column => column.name === 'model1_version')) {
+      await db.execAsync('ALTER TABLE local_scans ADD COLUMN model1_version TEXT');
+    }
     return db;
   })();
   return dbPromise;
@@ -86,6 +92,7 @@ export type NewLocalScan = {
   conditionCode: string | null;
   resultStatus: 'CLASSIFIED' | 'UNDETERMINED';
   confidence: number | null;
+  model1Version: string | null;
   model2Version: string | null;
   scannedAt: string;
   photoLocalUri: string | null;
@@ -97,9 +104,9 @@ export async function insertScan(scan: NewLocalScan): Promise<void> {
   const createdAt = new Date().toISOString();
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO local_scans (id, user_id, tree_id, condition_code, result_status, confidence, model2_version, scanned_at, metadata_sync_status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
-      [scan.id, scan.userId, scan.treeId, scan.conditionCode, scan.resultStatus, scan.confidence, scan.model2Version, scan.scannedAt, createdAt],
+      `INSERT INTO local_scans (id, user_id, tree_id, condition_code, result_status, confidence, model1_version, model2_version, scanned_at, metadata_sync_status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+      [scan.id, scan.userId, scan.treeId, scan.conditionCode, scan.resultStatus, scan.confidence, scan.model1Version, scan.model2Version, scan.scannedAt, createdAt],
     );
     await db.runAsync(
       `INSERT INTO local_scan_photos (scan_id, local_uri, upload_status, retention_policy)
@@ -117,7 +124,7 @@ export async function insertScan(scan: NewLocalScan): Promise<void> {
 export async function listScans(userId: string, limit = 100): Promise<LocalScan[]> {
   const db = await open();
   const rows = await db.getAllAsync<Record<string, unknown>>(
-    `SELECT s.id, s.user_id, s.tree_id, s.condition_code, s.result_status, s.confidence, s.model2_version,
+    `SELECT s.id, s.user_id, s.tree_id, s.condition_code, s.result_status, s.confidence, s.model1_version, s.model2_version,
             s.scanned_at, s.metadata_sync_status, p.upload_status, p.local_uri, p.retention_policy
      FROM local_scans s LEFT JOIN local_scan_photos p ON p.scan_id = s.id
      WHERE s.user_id = ? ORDER BY s.scanned_at DESC LIMIT ?`,
@@ -130,6 +137,7 @@ export async function listScans(userId: string, limit = 100): Promise<LocalScan[
     conditionCode: row.condition_code === null ? null : String(row.condition_code),
     resultStatus: row.result_status === 'CLASSIFIED' ? 'CLASSIFIED' : 'UNDETERMINED',
     confidence: row.confidence === null ? null : Number(row.confidence),
+    model1Version: row.model1_version === null ? null : String(row.model1_version),
     model2Version: row.model2_version === null ? null : String(row.model2_version),
     scannedAt: String(row.scanned_at),
     metadataSyncStatus: isMetadataStatus(row.metadata_sync_status) ? row.metadata_sync_status : 'FAILED',

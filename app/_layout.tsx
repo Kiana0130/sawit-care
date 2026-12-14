@@ -67,6 +67,8 @@ function RootLayoutNav() {
           <Stack.Screen name="photo-settings" options={{ title: 'Penyimpanan Foto' }} />
           <Stack.Screen name="payments" options={{ title: 'Upgrade ke PRO' }} />
           <Stack.Screen name="verify-email" options={{ title: 'Konfirmasi Email' }} />
+          <Stack.Screen name="forgot-password" options={{ title: 'Lupa Password' }} />
+          <Stack.Screen name="reset-password" options={{ title: 'Atur Ulang Password' }} />
         </Stack>
         </View>
       </AuthGate>

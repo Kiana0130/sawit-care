@@ -58,10 +58,10 @@ const bottomInset = useBottomInset();
   return (
     <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}>
       <Text style={styles.heading}>Foto di Perangkat</Text>
-      <Text style={styles.body}>Atur apakah foto scan tetap disimpan di HP setelah berhasil dikirim ke server.</Text>
+      <Text style={styles.body}>Atur apakah aplikasi menyimpan salinan fotonya sendiri setelah foto berhasil dikirim ke server.</Text>
       <View style={styles.help}>
-        <Text style={styles.helpTitle}>Kapan ini berguna?</Text>
-        <Text style={styles.helpText}>Saat penyimpanan HP mulai penuh. Foto asli tetap ada di server dan bisa dibuka lagi dari Riwayat, jadi menghapus salinan di HP tidak membuat hasil scan hilang.</Text>
+        <Text style={styles.helpTitle}>Yang perlu diketahui</Text>
+        <Text style={styles.helpText}>Aplikasi tidak pernah menulis ke galeri atau Google Photos. Pengaturan ini hanya mengatur salinan di dalam aplikasi, yang dipakai untuk menampilkan foto di Riwayat. Foto asli tetap tersimpan di server, jadi menghapus salinan tidak membuat hasil scan hilang.</Text>
       </View>
 
       {loading && userId ? (

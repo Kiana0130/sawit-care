@@ -92,3 +92,22 @@ class GoogleLoginRequest(BaseModel):
 
 class SimpleMessage(BaseModel):
     message: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Ask for a reset link. The response never reveals whether the address exists."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).lower()
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+    # Same floor as registration, so a reset can never weaken the account.
+    password: str = Field(min_length=12, max_length=128)

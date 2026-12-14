@@ -6,6 +6,7 @@ import { bindSessionIdentity, changePassword as apiChangePassword, clearSessionI
 import type { RegisterResult } from '@/lib/api';
 import { getAccessToken, isLogoutMarked } from '@/lib/auth-storage';
 import { readCache } from '@/lib/offline-storage';
+import { startConnectivityMonitor } from '@/lib/connectivity-monitor';
 import { saveEntitlement, offlinePlan } from '@/lib/entitlement-cache';
 
 import { setServerAuthorized, subscribeServerAuthorization } from '@/lib/network-authorization';
@@ -99,8 +100,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const unsubscribe = subscribeServerAuthorization?.(authorized => {
       if (!authorized) setOffline(true);
     });
+    // Second source of truth: a periodic probe, so losing mobile data shows the
+    // offline banner without the user having to trigger a request first, and
+    // regaining it clears the banner without a manual refresh.
+    const stopMonitor = startConnectivityMonitor(online => setOffline(!online));
     void loadSession();
-    return unsubscribe;
+    return () => {
+      unsubscribe?.();
+      stopMonitor();
+    };
   }, [loadSession]);
 
   /**

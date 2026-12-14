@@ -21,7 +21,7 @@ export default function LoginScreen() {
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [unverified, setUnverified] = useState(false);
   const [resending, setResending] = useState(false);
-  const { login, loginWithGoogle } = useAuth();
+  const { login, loginWithGoogle, offline } = useAuth();
 
   const masukDenganGoogle = () => {
     if (googleSubmitting) return;
@@ -104,6 +104,10 @@ export default function LoginScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Masuk" accessibilityState={{ disabled: submitting }} disabled={submitting} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed, submitting && styles.disabled]} onPress={masuk}>
           {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryButtonText}>Masuk</Text>}
         </Pressable>
+        {offline ? <View style={styles.verifyBox}>
+          <Text accessibilityRole="alert" style={styles.verifyText}>Tidak ada koneksi ke server. Login memerlukan internet karena akun diperiksa di server. Sambungkan kembali, lalu coba lagi.</Text>
+        </View> : null}
+        <Link href={{ pathname: '/forgot-password' }} asChild><Pressable accessibilityRole="link" style={styles.forgotRow}><Text style={styles.link}>Lupa password?</Text></Pressable></Link>
         {googleSignInConfigured ? (
           <>
             <View style={styles.dividerRow}>
@@ -127,7 +131,13 @@ export default function LoginScreen() {
               )}
             </Pressable>
           </>
-        ) : null}
+        ) : (
+          // Hiding the button entirely made the feature look like it had been
+          // removed. Say why it is unavailable instead of rendering nothing.
+          <View style={styles.googleUnavailable}>
+            <Text style={styles.googleUnavailableText}>Masuk dengan Google belum diaktifkan pada build ini. Gunakan email dan password.</Text>
+          </View>
+        )}
         <View style={styles.footerRow}>
           <Text style={styles.footerText}>Belum punya akun? </Text>
           <Link href={{ pathname: '/register' }} asChild><Pressable accessibilityRole="link" style={styles.footerLink}><Text style={styles.link}>Daftar di sini</Text></Pressable></Link>
@@ -148,6 +158,9 @@ const styles = StyleSheet.create({
   notice: { color: '#17652F', fontSize: 14, lineHeight: 20, marginTop: 16, textAlign: 'center' },
   verifyBox: { backgroundColor: '#FFF7E4', borderColor: '#F0DDA7', borderWidth: 1, borderRadius: 12, marginTop: 16, padding: 14, gap: 10 },
   verifyText: { color: '#775300', fontSize: 13, lineHeight: 19 },
+  googleUnavailable: { marginTop: 18, padding: 12, borderRadius: 10, backgroundColor: '#F1F3F1' },
+  googleUnavailableText: { color: '#5A6B5E', fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  forgotRow: { alignSelf: 'center', marginTop: 16, minHeight: 44, justifyContent: 'center' },
   verifyButton: { alignItems: 'center', borderColor: '#B98A00', borderRadius: 10, borderWidth: 1, justifyContent: 'center', minHeight: 44 },
   verifyButtonText: { color: '#775300', fontSize: 14, fontWeight: '800' },
   label: { color: '#424242', fontSize: 14, fontWeight: '700', marginBottom: 7, marginTop: 22 },

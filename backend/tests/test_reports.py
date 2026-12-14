@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 import subprocess
 from uuid import uuid4
 
@@ -11,8 +12,9 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
+from app.api.reports import _hari, _plot_positions
 from app.main import app
-from app.models import Scan, Subscription, User
+from app.models import Scan, Subscription, Tree, User
 
 from .support import grant_pro
 
@@ -109,6 +111,95 @@ async def test_report_contains_only_owners_scans_in_wita_interval(report_context
     assert 'Jumlah scan: 3' in text
     assert 'Menunggu AI' in text
     assert 'Peta sebaran penyakit belum tersedia tanpa hasil AI.' in text
+
+
+@pytest.mark.asyncio
+async def test_report_plots_tree_coordinates_without_crashing(report_context):
+    """Regression: a report with a located tree returned 500 on every export.
+
+    Latitude/longitude arrive as Decimal (Numeric(9,6)) while the page geometry is
+    float, and `float * Decimal` raises TypeError. The app showed the generic
+    "Permintaan belum berhasil" because a 500 has no JSON body to explain itself.
+    """
+    sessions, user, headers = report_context
+    tree_id = uuid4()
+    async with sessions() as session:
+        session.add(Tree(id=tree_id, user_id=user.id, name='Pohon Uji', latitude=Decimal('-1.237800'), longitude=Decimal('116.852400')))
+        session.add(Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, tree_id=tree_id, image_path='unused',
+                         status='pending', scanned_at=datetime(2026, 1, 1, 17, tzinfo=timezone.utc)))
+        session.add(Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, tree_id=tree_id, image_path='unused',
+                         status='pending', scanned_at=datetime(2026, 1, 1, 18, tzinfo=timezone.utc)))
+        await session.commit()
+    async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url='http://test') as client:
+        response = await client.get('/v1/reports/pdf?start_date=2026-01-02&end_date=2026-01-02', headers=headers)
+    assert response.status_code == 200, response.text[:400]
+    assert response.headers['content-type'] == 'application/pdf'
+    text = subprocess.run(['pdftotext', '-', '-'], input=response.content, capture_output=True, check=True).stdout.decode()
+    assert 'Peta skematis lokasi pohon' in text
+    assert 'bukan peta sebaran penyakit' in text
+
+
+@pytest.mark.asyncio
+async def test_report_names_the_weekday_in_indonesian(report_context):
+    sessions, user, headers = report_context
+    async with sessions() as session:
+        session.add(Scan(id=uuid4(), client_id=uuid4(), user_id=user.id, image_path='unused',
+                         status='pending', scanned_at=datetime(2026, 1, 1, 17, tzinfo=timezone.utc)))
+        await session.commit()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        response = await client.get('/v1/reports/pdf?start_date=2026-01-02&end_date=2026-01-02', headers=headers)
+    assert response.status_code == 200
+    text = subprocess.run(['pdftotext', '-', '-'], input=response.content, capture_output=True, check=True).stdout.decode()
+    # 2 January 2026 is a Friday; the report must say Jumat, not the server locale's name.
+    assert 'Jumat' in text
+    assert 'Friday' not in text
+
+
+def test_plot_positions_accepts_decimal_coordinates():
+    """Regression for the PDF that always answered 500.
+
+    `Numeric(9,6)` columns come back as `Decimal` on PostgreSQL while the page
+    geometry is `float`, and `float * Decimal` raises TypeError — so every report
+    that plotted a tree died before writing a single point, and the app could only
+    show "Permintaan belum berhasil" for the resulting 500.
+
+    A database-backed test cannot catch this: SQLite hands back plain floats, so
+    the helper is exercised directly with Decimal input instead.
+    """
+    points = [
+        (Decimal('-1.237800'), Decimal('116.852400')),
+        (Decimal('-1.241100'), Decimal('116.900100')),
+        (Decimal('-1.200000'), Decimal('116.870000')),
+    ]
+    page_width, plot_height = 445.2755905511812, 280
+    positions, coords, (min_lat, max_lat), (min_lon, max_lon) = _plot_positions(points, 75, 412, page_width, plot_height)
+
+    assert len(positions) == len(points)
+    for x, y in positions:
+        assert isinstance(x, float) and isinstance(y, float)
+        assert 75 <= x <= 75 + page_width + 0.001
+        assert 412 <= y <= 412 + plot_height + 0.001
+    assert all(isinstance(value, float) for pair in coords for value in pair)
+    assert (min_lat, max_lat) == (-1.2411, -1.2)
+    assert (min_lon, max_lon) == (116.8524, 116.9001)
+
+
+def test_plot_positions_survives_a_degenerate_axis():
+    # One tree, then two trees sharing a longitude: the scale falls back to the
+    # centre instead of dividing by zero.
+    positions, _, _, _ = _plot_positions([(Decimal('-1.5'), Decimal('116.0'))], 75, 412, 445.0, 280)
+    assert positions == [(75 + 445.0 * .5, 412 + 280 * .5)]
+
+    same_lon = [(Decimal('-1.0'), Decimal('116.0')), (Decimal('-2.0'), Decimal('116.0'))]
+    positions, _, _, _ = _plot_positions(same_lon, 75, 412, 445.0, 280)
+    assert all(x == 75 + 445.0 * .5 for x, _ in positions)
+
+
+def test_hari_never_depends_on_the_server_locale():
+    # 14 December 2026 is a Monday; the app reported "Rabu" (Wednesday) for it.
+    assert _hari(date(2026, 12, 14)) == 'Senin'
+    assert _hari(date(2026, 12, 13)) == 'Minggu'
+    assert _hari(date(2026, 12, 19)) == 'Sabtu'
 
 
 @pytest.mark.asyncio

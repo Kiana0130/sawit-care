@@ -19,6 +19,10 @@ from app.plans import DEFAULT_PLAN_CODE, PRO_PLANS, plan_by_code, plan_by_id, pr
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 REVOKED_STATES = {"refund", "partial_refund", "chargeback", "partial_chargeback", "cancel", "deny"}
+# Local outcomes that never granted access; safe to report when the provider has
+# already dropped its copy of the transaction.
+TERMINAL_UNPAID = {"deny", "cancel", "expire", "failure", "refund", "partial_refund",
+                   "chargeback", "partial_chargeback"}
 
 
 class CreatePayment(BaseModel):
@@ -192,6 +196,12 @@ async def reconcile(order_id, db, owner=None, allow_unstarted=False, review_reve
     if result is None:
         if allow_unstarted and payment.paid_at is None and granted is None \
                 and payment.transaction_status in {"checkout_uncertain", "pending"}:
+            return payment
+        # The provider has no record (it purges old transactions) but we already
+        # recorded a terminal outcome. Answering 503 "service unavailable" told the
+        # user the payment service was down when the real answer is the stored
+        # status, so return what we know instead of hiding it behind an outage.
+        if payment.paid_at is None and granted is None and payment.transaction_status in TERMINAL_UNPAID:
             return payment
         raise HTTPException(503, "PAYMENT_SERVICE_UNAVAILABLE")
     try:

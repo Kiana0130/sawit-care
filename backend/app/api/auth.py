@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import attach_entitlement, ensure_unique_email, get_current_user, password_matches, refresh_expiry, user_response
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.email import send_verification_email
+from app.core.email import send_password_reset_email, send_verification_email
 from app.core.email_conflict import is_email_conflict
 from app.core.google_auth import GoogleTokenError, verify_google_id_token
 from app.core.rate_limit import limit_account_requests
@@ -23,15 +23,17 @@ from app.core.security import (
     password_needs_rehash,
 )
 from app.models import RefreshToken, User
-from app.models.entities import EmailVerificationToken, UserDevice
+from app.models.entities import EmailVerificationToken, PasswordResetToken, UserDevice
 from app.schemas.auth import (
     AuthResponse,
+    ForgotPasswordRequest,
     GoogleLoginRequest,
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
     RegisterResponse,
     ResendVerificationRequest,
+    ResetPasswordRequest,
     SimpleMessage,
     TokenResponse,
     UserResponse,
@@ -171,6 +173,20 @@ _VERIFICATION_PAGE = """<!doctype html>
 h1{{font-size:22px;margin:0 0 12px}}p{{color:#425748;line-height:1.6}}</style></head>
 <body><h1>{title}</h1><p>{message}</p></body></html>"""
 
+_RESET_PAGE = """<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atur ulang password Sawit Care</title>
+<style>body{{font-family:system-ui,sans-serif;background:#F5F8F4;color:#173D27;margin:0;padding:40px 24px;text-align:center}}
+h1{{font-size:22px;margin:0 0 12px}}p{{color:#425748;line-height:1.6}}
+a.btn{{display:inline-block;margin-top:20px;background:#206B38;color:#fff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:10px}}
+code{{display:block;word-break:break-all;background:#fff;border:1px solid #cdd9cd;border-radius:8px;padding:12px;margin-top:16px;font-size:12px;color:#425748}}</style></head>
+<body><h1>Atur ulang password</h1>
+<p>Buka aplikasi Sawit Care untuk membuat password baru. Tautan ini hanya dapat dipakai sekali.</p>
+<a class="btn" href="sawitcare://reset-password?token={token}">Buka aplikasi Sawit Care</a>
+<p>Kalau tombol di atas tidak berfungsi, salin kode berikut ke layar Atur Ulang Password di aplikasi:</p>
+<code>{token}</code></body></html>"""
+
 
 @router.get("/verify-email", response_class=HTMLResponse)
 async def verify_email_link(token: str = Query(min_length=16, max_length=512), db: AsyncSession = Depends(get_db)) -> HTMLResponse:
@@ -194,6 +210,17 @@ async def verify_email_link(token: str = Query(min_length=16, max_length=512), d
     return HTMLResponse(page)
 
 
+@router.get("/reset-password", response_class=HTMLResponse)
+async def reset_password_link(token: str = Query(min_length=16, max_length=512)) -> HTMLResponse:
+    """Landing page for the link inside the reset email.
+
+    It only hands the token to the app; the password itself is typed on a screen
+    the user can see, never in a mail-client browser window.
+    """
+    page = _RESET_PAGE.format(token=token)
+    return HTMLResponse(page)
+
+
 @router.post("/resend-verification", response_model=SimpleMessage, dependencies=[Depends(limit_account_requests)])
 async def resend_verification(payload: ResendVerificationRequest, db: AsyncSession = Depends(get_db)) -> SimpleMessage:
     user = await db.scalar(select(User).where(User.email == payload.email).with_for_update())
@@ -202,6 +229,59 @@ async def resend_verification(payload: ResendVerificationRequest, db: AsyncSessi
         await issue_verification(db, user)
         await db.commit()
     return SimpleMessage(message="VERIFICATION_SENT_IF_PENDING")
+
+
+@router.post("/forgot-password", response_model=SimpleMessage, dependencies=[Depends(limit_account_requests)])
+async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Depends(get_db)) -> SimpleMessage:
+    """Mail a single-use reset link.
+
+    Always answers the same way: a different response for a known address would
+    turn this into an account-enumeration oracle.
+    """
+    user = await db.scalar(select(User).where(User.email == payload.email).with_for_update())
+    if user is not None and user.email_verified_at is not None:
+        now = datetime.now(timezone.utc)
+        # Only the newest link may work, so an older mail in the inbox goes dead.
+        await db.execute(
+            update(PasswordResetToken)
+            .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+            .values(used_at=now)
+        )
+        raw_token, token_hash = create_refresh_token()
+        db.add(PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=now + timedelta(hours=settings.password_reset_ttl_hours),
+            created_at=now,
+        ))
+        await send_password_reset_email(user.email, user.name, raw_token)
+        await db.commit()
+    return SimpleMessage(message="RESET_SENT_IF_REGISTERED")
+
+
+@router.post("/reset-password", response_model=SimpleMessage, dependencies=[Depends(limit_account_requests)])
+async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depends(get_db)) -> SimpleMessage:
+    token_hash = hash_refresh_token(payload.token)
+    record = await db.scalar(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash).with_for_update()
+    )
+    now = datetime.now(timezone.utc)
+    if record is None:
+        raise HTTPException(status_code=400, detail="RESET_TOKEN_INVALID")
+    expires_at = record.expires_at if record.expires_at.tzinfo else record.expires_at.replace(tzinfo=timezone.utc)
+    if record.used_at is not None:
+        raise HTTPException(status_code=400, detail="RESET_TOKEN_INVALID")
+    if expires_at <= now:
+        raise HTTPException(status_code=400, detail="RESET_TOKEN_EXPIRED")
+    user = await db.scalar(select(User).where(User.id == record.user_id).with_for_update())
+    if user is None:
+        raise HTTPException(status_code=400, detail="RESET_TOKEN_INVALID")
+    user.password_hash = hash_password(payload.password)
+    record.used_at = now
+    # A reset is a recovery from possible compromise: every other session ends.
+    await _revoke_sessions(db, user)
+    await db.commit()
+    return SimpleMessage(message="PASSWORD_RESET")
 
 
 @router.post("/login", response_model=AuthResponse, dependencies=[Depends(limit_account_requests)])

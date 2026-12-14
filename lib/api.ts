@@ -271,6 +271,25 @@ export async function resendVerification(email: string): Promise<void> {
   });
 }
 
+/**
+ * Ask for a reset link. The server answers identically for unknown addresses, so
+ * the caller must not treat the response as proof the email exists.
+ */
+export async function forgotPassword(email: string): Promise<void> {
+  await request<{ message: string }>('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+/** Consume a reset token and set a new password. */
+export async function resetPassword(token: string, password: string): Promise<void> {
+  await request<{ message: string }>('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  });
+}
+
 export async function login(email: string, password: string): Promise<AuthResponse> {
   const generation = ++sessionGeneration;
   await logoutPending;

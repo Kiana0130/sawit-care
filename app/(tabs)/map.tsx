@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { ComponentRef } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -30,6 +31,7 @@ export default function MapScreen() {
 function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
   const bottomInset = useBottomInset();
   const { ref: scrollRef, scrollToInput } = useKeyboardScroll();
+  const nameInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [data, setData] = useState<TreePage>(emptyPage);
   const [pageCache, setPageCache] = useState<CacheResult<TreePage> | null>(null);
@@ -144,7 +146,7 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
         <Text style={styles.heading}>{tree.name}</Text><Text style={styles.body}>{tree.latitude}, {tree.longitude}</Text>
         <Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => router.navigate(treeTimelineDestination(tree.id))}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
         {!readOnly && (edit?.id === tree.id ? <View>
-          <Text style={styles.label}>Nama pohon</Text><TextInput accessibilityLabel="Nama pohon" value={name} onChangeText={value => { setName(value); if (nameError) setNameError(''); }} onFocus={scrollToInput} maxLength={100} style={[styles.input, !!nameError && styles.inputError]} />
+          <Text style={styles.label}>Nama pohon</Text><TextInput ref={nameInputRef} accessibilityLabel="Nama pohon" value={name} onChangeText={value => { setName(value); if (nameError) setNameError(''); }} onFocus={() => scrollToInput(nameInputRef.current)} maxLength={100} style={[styles.input, !!nameError && styles.inputError]} />
           {!!nameError && <Text accessibilityRole="alert" style={styles.inputErrorText}>{nameError}</Text>}
           <Text style={styles.label}>Latitude</Text><TextInput accessibilityLabel="Latitude" value={latitude} onChangeText={setLatitude} keyboardType="numbers-and-punctuation" style={styles.input} />
           <Text style={styles.label}>Longitude</Text><TextInput accessibilityLabel="Longitude" value={longitude} onChangeText={setLongitude} keyboardType="numbers-and-punctuation" style={styles.input} />

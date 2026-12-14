@@ -47,6 +47,58 @@ async def test_stale_provider_responses_do_not_revive_terminal_order(payment_cli
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('terminal', ['failure', 'expire', 'deny', 'cancel'])
+async def test_missing_provider_record_reports_stored_terminal_status(payment_client, monkeypatch, terminal):
+    """A failed payment whose Midtrans record is gone must not read as an outage.
+
+    Midtrans answers an unknown order with HTTP 200 + status_code "404", and it
+    also purges old transactions. Pressing "Periksa status" on such a row used to
+    raise 503 PAYMENT_SERVICE_UNAVAILABLE, which the app rendered as "Layanan
+    pembayaran belum tersedia" — telling the user the payment service was down
+    when the real answer was the outcome already stored locally.
+    """
+    monkeypatch.setattr(settings, 'midtrans_server_key', 'test')
+    monkeypatch.setattr(settings, 'midtrans_signature_key', 'test')
+    client, sessions = payment_client
+    async with sessions() as db:
+        user = await db.scalar(select(User))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='vanished-order', transaction_status=terminal))
+        await db.commit()
+
+    async def provider(method, url, body=None):
+        return None
+
+    monkeypatch.setattr(payments, 'midtrans_request', provider)
+    response = await client.get('/v1/payments/vanished-order')
+    assert response.status_code == 200, response.text
+    assert response.json()['status'] == terminal
+    async with sessions() as db:
+        assert await pro_end(db, (await db.scalar(select(User))).id) is None
+        assert await db.scalar(select(Subscription)) is None
+
+
+@pytest.mark.asyncio
+async def test_missing_provider_record_for_a_mid_checkout_order_is_still_an_outage(payment_client, monkeypatch):
+    # The counterpart: an order we believe is still being set up has no local
+    # outcome to report, so the 503 must stay rather than inventing a status.
+    monkeypatch.setattr(settings, 'midtrans_server_key', 'test')
+    monkeypatch.setattr(settings, 'midtrans_signature_key', 'test')
+    client, sessions = payment_client
+    async with sessions() as db:
+        user = await db.scalar(select(User))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='created-order', transaction_status='created'))
+        await db.commit()
+
+    async def provider(method, url, body=None):
+        return None
+
+    monkeypatch.setattr(payments, 'midtrans_request', provider)
+    response = await client.get('/v1/payments/created-order')
+    assert response.status_code == 503
+    assert response.json()['detail'] == 'PAYMENT_SERVICE_UNAVAILABLE'
+
+
+@pytest.mark.asyncio
 async def test_reconciliation_job_reports_terminal_success_conflict(payment_client, monkeypatch):
     from app.payment_reconciliation import reconcile_all
     monkeypatch.setattr(settings, 'midtrans_server_key', 'test')

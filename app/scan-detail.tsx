@@ -7,6 +7,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ApiError, getApiErrorMessage, request } from '@/lib/api';
 import { createTreeMarker } from '@/lib/tree-marking';
 import { showPermissionDenied } from '@/lib/feedback';
+import { longDateTime } from '@/lib/date-format';
 import { loadTreeDetail, type TreeDetail } from '@/lib/tree-detail';
 import { createTreeManager } from '@/lib/tree-management';
 import { attachScanToTree } from '@/lib/tree-rescan';
@@ -172,7 +173,7 @@ const bottomInset = useBottomInset();
   if (readOnly && !cachedAt) return <View style={styles.state}><ActivityIndicator size="large" color={PRIMARY} /><Text style={styles.text}>Memuat detail offline...</Text></View>;
   if (readOnly && (!user || cacheOwner !== userId || !cachedAt || !visibleCachedScan(item, user, cachedAt))) return <View style={styles.state}><Text style={styles.title}>Detail tidak tersedia</Text><Text style={styles.text}>Riwayat berada di luar batas offline atau jam perangkat berubah.</Text></View>;
 
-  const date = new Date(item.scanned_at).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Makassar' });
+  const date = longDateTime(item.scanned_at);
   if (readOnly) return <ScrollView contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]}>
     <Text style={styles.title}>Detail riwayat offline</Text>
     <Text style={styles.body}>Mode offline: hanya baca. Foto tidak disimpan dan tidak tersedia tanpa koneksi.</Text>
@@ -201,7 +202,7 @@ const bottomInset = useBottomInset();
           <Text style={styles.locationText}>Lintang: {tree.latitude}</Text>
           <Text style={styles.locationText}>Bujur: {tree.longitude}</Text>
           <Text style={styles.meta}>Koordinat tersimpan dari lokasi perangkat saat penandaan; ketepatan GPS dapat berbeda.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Lihat progress pohon ${tree.name}`} onPress={() => { if (from === 'timeline') router.back(); else router.navigate(treeTimelineDestination(tree.id, id)); }} style={styles.actionTarget}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Lihat progress pohon ${tree.name}`} onPress={() => { if (from === 'timeline') router.back(); else router.replace(treeTimelineDestination(tree.id)); }} style={styles.actionTarget}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
         </View> : null}
         {treeError ? <><Text accessibilityRole="alert" style={styles.body}>{treeError}</Text><Pressable accessibilityRole="button" onPress={() => setTreeRetry(value => value + 1)} style={styles.retry}><Text style={styles.link}>Coba lagi</Text></Pressable></> : null}
       </> : user?.plan !== 'pro' ? <><Text style={styles.body}>Penandaan lokasi tersedia untuk PRO.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/payments')} style={styles.actionTarget}><Text style={styles.link}>Lihat paket PRO</Text></Pressable></> : <>

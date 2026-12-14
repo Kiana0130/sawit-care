@@ -6,6 +6,7 @@ import { getScanPhoto, releaseScanPhoto, type ScanItem, type ScanPhotoSource } f
 import { loadTreeTimeline, scanDetailFromTimeline, type TreeTimelinePage } from '@/lib/tree-timeline';
 import { rescanDestination } from '@/lib/tree-rescan';
 import { useBottomInset } from '@/lib/use-bottom-inset';
+import { longDateTime } from '@/lib/date-format';
 
 type Trend = 'IMPROVING' | 'STABLE' | 'WORSENING';
 type ProgressItem = { id: string; previous_scan_id: string; current_scan_id: string; trend: Trend; created_at: string };
@@ -44,7 +45,7 @@ function TimelinePhoto({ item, number, trend, onOpen }: { item: ScanItem; number
   return <View style={styles.card}>
     <Text style={styles.date}>Foto {number}</Text>
     {photo ? <Image source={photo} style={styles.photo} accessibilityLabel="Foto scan" /> : <View style={styles.placeholder}>{failed ? <Text>Foto tidak tersedia</Text> : <ActivityIndicator />}</View>}
-    <Text style={styles.date}>{new Date(item.scanned_at).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Makassar' })} WITA</Text>
+    <Text style={styles.date}>{longDateTime(item.scanned_at)}</Text>
     {trend ? <TrendBadge trend={trend} /> : null}
     <Pressable accessibilityRole="button" onPress={onOpen} style={styles.actionTarget}><Text style={styles.link}>Lihat detail scan</Text></Pressable>
   </View>;
@@ -124,7 +125,7 @@ const bottomInset = useBottomInset();
       trend={trends[item.id]}
       // The photo we came from is already on the stack: going back collapses the
       // cycle instead of pushing a second detail screen.
-      onOpen={() => { if (from && item.id === from) router.back(); else router.push(scanDetailFromTimeline(item.id)); }}
+      onOpen={() => { if (from && item.id === from) router.back(); else router.replace(scanDetailFromTimeline(item.id)); }}
     />)}
     {result && result.items.length === 0 && <Text style={styles.intro}>Belum ada scan untuk pohon ini.</Text>}
     {!!error && <Text accessibilityRole="alert" style={styles.intro}>{error}</Text>}

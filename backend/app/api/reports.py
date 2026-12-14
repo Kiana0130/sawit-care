@@ -21,7 +21,44 @@ router = APIRouter(prefix='/reports', tags=['reports'])
 WITA = ZoneInfo('Asia/Makassar')
 MAX_REPORT_SCANS = 5000
 REPORT_FONT = 'SawitSpaceMono'
+# Explicit names instead of strftime('%A'): the server locale is not guaranteed,
+# and an English or wrong weekday in a report is worse than none.
+HARI = ('Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu')
+
+
+def _hari(value: date) -> str:
+    return HARI[value.weekday()]
+
+
+def _tanggal_wita(value: datetime) -> str:
+    local = value.astimezone(WITA)
+    return f'{_hari(local.date())}, {local:%d-%m-%Y %H:%M}'
+
 pdfmetrics.registerFont(TTFont(REPORT_FONT, str(Path(__file__).resolve().parent.parent / 'assets' / 'SpaceMono-Regular.ttf')))
+
+
+def _plot_positions(points, left, bottom, plot_width, plot_height):
+    """Map (lat, lon) pairs onto page coordinates.
+
+    Latitude/longitude arrive as `Decimal` from `Numeric(9,6)` columns while the
+    page geometry is `float`, and `float * Decimal` raises TypeError. That turned
+    every report containing a located tree into an opaque HTTP 500, which the app
+    could only show as "Permintaan belum berhasil". Converting up front keeps the
+    mixed types away from reportlab.
+
+    Returns the plotted positions, the normalised coordinates, and both ranges.
+    """
+    coords = [(float(lat), float(lon)) for lat, lon in points]
+    lats = [pair[0] for pair in coords]
+    lons = [pair[1] for pair in coords]
+    min_lat, max_lat = min(lats), max(lats)
+    min_lon, max_lon = min(lons), max(lons)
+    positions = []
+    for lat, lon in coords:
+        x = left + plot_width * ((lon - min_lon) / (max_lon - min_lon) if max_lon != min_lon else .5)
+        y = bottom + plot_height * ((lat - min_lat) / (max_lat - min_lat) if max_lat != min_lat else .5)
+        positions.append((x, y))
+    return positions, coords, (min_lat, max_lat), (min_lon, max_lon)
 
 
 @router.get('/pdf')
@@ -69,7 +106,7 @@ async def export_pdf(start_date: date, end_date: date, current_user: User = Depe
         pdf.drawString(45, y, line)
         y -= 18
     for tree_id, ((timestamp, _), scan) in latest.items():
-        for line in [f'Pohon: {tree_id}', f'{timestamp.astimezone(WITA):%d-%m-%Y %H:%M} WITA',
+        for line in [f'Pohon: {tree_id}', f'{_tanggal_wita(timestamp)} WITA',
                      'Kondisi: tidak diketahui', 'Penanganan: belum tersedia']:
             if y < 55:
                 pdf.showPage()
@@ -85,7 +122,7 @@ async def export_pdf(start_date: date, end_date: date, current_user: User = Depe
             pdf.showPage()
             pdf.setFont(REPORT_FONT, 12)
             y = height - 50
-        pdf.drawString(45, y, f'{day:%d-%m-%Y}: {count} scan')
+        pdf.drawString(45, y, f'{_hari(day)}, {day:%d-%m-%Y}: {count} scan')
         y -= 18
     y -= 10
     for scan in scans:
@@ -96,7 +133,7 @@ async def export_pdf(start_date: date, end_date: date, current_user: User = Depe
         timestamp = scan.scanned_at
         if timestamp.tzinfo is None:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
-        pdf.drawString(45, y, f'{timestamp.astimezone(WITA):%d-%m-%Y %H:%M} WITA | {scan.id}')
+        pdf.drawString(45, y, f'{_tanggal_wita(timestamp)} WITA | {scan.id}')
         y -= 18
         if y < 55:
             pdf.showPage()
@@ -132,14 +169,15 @@ async def export_pdf(start_date: date, end_date: date, current_user: User = Depe
         pdf.drawString(45, height - 50, 'Peta skematis lokasi pohon')
         pdf.drawString(45, height - 70, f'{len(set(locations.values()))} lokasi unik; bukan peta sebaran penyakit')
         pdf.drawString(45, height - 90, 'Koordinat dapat bertumpuk; tidak ada peta dasar.')
-        points = list(locations.values())
+        points = [(float(lat), float(lon)) for lat, lon in locations.values()]
         min_lat, max_lat = min(p[0] for p in points), max(p[0] for p in points)
         min_lon, max_lon = min(p[1] for p in points), max(p[1] for p in points)
         left, bottom, plot_width, plot_height = 75, height - 430, width - 150, 280
         pdf.rect(left, bottom, plot_width, plot_height)
-        for lat, lon in points:
-            x = left + plot_width * ((lon - min_lon) / (max_lon - min_lon) if max_lon != min_lon else .5)
-            y_pos = bottom + plot_height * ((lat - min_lat) / (max_lat - min_lat) if max_lat != min_lat else .5)
+        positions, _, (min_lat, max_lat), (min_lon, max_lon) = _plot_positions(
+            locations.values(), left, bottom, plot_width, plot_height
+        )
+        for x, y_pos in positions:
             pdf.circle(x, y_pos, 3, fill=1)
         pdf.drawString(45, bottom - 25, f'Lintang: {min_lat:.5f} hingga {max_lat:.5f}')
         pdf.drawString(45, bottom - 45, f'Bujur: {min_lon:.5f} hingga {max_lon:.5f}')

@@ -6,17 +6,14 @@ export const PHOTO_RETENTION_OPTIONS = [
   {
     value: 'SAVE_ALWAYS',
     title: 'Simpan Selalu',
-    description: 'Foto tetap disimpan di perangkat setelah berhasil diunggah ke server.',
+    // "di perangkat" was read as "masuk galeri". The app never writes to the
+    // gallery: it keeps its own private copy used to show the photo in Riwayat.
+    description: 'Aplikasi menyimpan salinan fotonya sendiri agar bisa ditampilkan di Riwayat. Foto tidak masuk ke galeri atau Google Photos.',
   },
   {
     value: 'AUTO_DELETE',
-    title: 'Hapus Otomatis Setelah Sinkronisasi',
-    description: 'Foto lokal dihapus hanya setelah server mengonfirmasi unggah berhasil. Foto yang belum diunggah tidak pernah dihapus.',
-  },
-  {
-    value: 'ASK_EACH_TIME',
-    title: 'Tanyakan Setiap Kali',
-    description: 'Aplikasi menanyakan pilihan Anda setiap kali setelah hasil scan.',
+    title: 'Hapus Salinan Setelah Terkirim',
+    description: 'Salinan di dalam aplikasi dihapus setelah server memastikan foto terunggah. Foto yang belum terunggah tidak pernah dihapus, dan foto di server tetap ada.',
   },
 ] as const;
 

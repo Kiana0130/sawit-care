@@ -77,7 +77,16 @@ const bottomInset = useBottomInset();
   const create = (clientId?: string) => void run(async () => {
     if (!user) return;
     const planCode = selected;
-    const payment = await attempts.create(user.id, clientId, id => api.create(id, planCode));
+    let payment = await attempts.create(user.id, clientId, id => api.create(id, planCode));
+    // A checkout that already finished must never be reopened as a new purchase.
+    // Reusing a stored attempt id after the app was killed mid-checkout made the
+    // server answer with the previous, already-settled order: "Bayar" for a
+    // renewal landed on the first payment's success page, with no way to pay.
+    // Drop that id and start a genuinely new order.
+    if (clientId === undefined && ['settlement', 'capture'].includes(payment.status)) {
+      await attempts.clear(user.id, payment.client_id).catch(() => {});
+      payment = await attempts.create(user.id, undefined, id => api.create(id, planCode));
+    }
     setItems(current => [payment, ...current.filter(item => item.order_id !== payment.order_id)]);
     // Open the checkout straight away: leaving the user to find the row in the
     // history list below is where they were getting stuck.

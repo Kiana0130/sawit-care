@@ -67,3 +67,48 @@ async def send_verification_email(to: str, name: str, token: str) -> bool:
     except Exception:
         logger.exception("Verification email delivery failed")
         return False
+
+
+def password_reset_link(token: str) -> str:
+    """Reset landing page served by the API.
+
+    The app may not be installed on the device reading the mail, so the link is
+    an ordinary HTTPS page; it carries the token into the app afterwards.
+    """
+    base = settings.app_public_url.rstrip("/")
+    return f"{base}{settings.api_v1_prefix}/auth/reset-password?token={token}"
+
+
+def password_reset_message(to: str, name: str, token: str) -> EmailMessage:
+    link = password_reset_link(token)
+    hours = settings.password_reset_ttl_hours
+    message = EmailMessage()
+    message["Subject"] = "Atur ulang password Sawit Care"
+    message["From"] = settings.smtp_from
+    message["To"] = to
+    message.set_content(
+        f"Halo {name},\n\n"
+        "Ada permintaan untuk mengatur ulang password akun Sawit Care Anda.\n"
+        f"Buka tautan berikut untuk membuat password baru:\n\n{link}\n\n"
+        f"Tautan berlaku {hours} jam dan hanya dapat dipakai sekali.\n"
+        "Abaikan email ini jika Anda tidak meminta pengaturan ulang; password lama Anda tetap berlaku.\n"
+    )
+    return message
+
+
+async def send_password_reset_email(to: str, name: str, token: str) -> bool:
+    """Return True when the message was handed off. Never raises."""
+    issues = settings.email_config_issues()
+    if issues:
+        logger.error("Password reset email not sent (%s)", ",".join(issues))
+        return False
+    message = password_reset_message(to, name, token)
+    if settings.email_mode == "console":
+        logger.warning("EMAIL_MODE=console: password reset link for %s -> %s", to, password_reset_link(token))
+        return True
+    try:
+        await asyncio.to_thread(_send_smtp, message)
+        return True
+    except Exception:
+        logger.exception("Password reset email delivery failed")
+        return False

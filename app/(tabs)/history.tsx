@@ -7,6 +7,7 @@ import { deleteScan, ScanApiError, getScanHistory } from '@/lib/scan-api';
 import { listScans } from '@/lib/local-scan-db';
 import { syncPendingScans } from '@/lib/scan-sync';
 import { METADATA_LABELS, PHOTO_LABELS, type LocalScan } from '@/lib/local-scan-core';
+import { mediumDateTime, shortDateTime } from '@/lib/date-format';
 import { showConfirm } from '@/lib/feedback';
 import { readCache } from '@/lib/offline-storage';
 import { cacheTimeWita } from '@/lib/offline-cache';
@@ -112,7 +113,7 @@ const bottomInset = useBottomInset();
   };
 
   const renderItem = ({ item }: { item: ScanItem }) => {
-    const date = new Date(item.scanned_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Makassar' });
+    const date = mediumDateTime(item.scanned_at);
     const pending = item.status === 'pending';
     const healthy = item.status === 'healthy';
     return (
@@ -139,7 +140,7 @@ const bottomInset = useBottomInset();
         ListHeaderComponent={<>{localPending.length > 0 ? <View style={styles.syncCard}>
           <Text style={styles.syncTitle}>{`${localPending.length} pemeriksaan belum tersinkron`}</Text>
           {localPending.slice(0, 5).map(scan => <View key={scan.id}>
-            <Text style={styles.syncLine}>{`${new Date(scan.scannedAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Makassar' })} WITA · Data: ${METADATA_LABELS[scan.metadataSyncStatus]} · Foto: ${PHOTO_LABELS[scan.photoUploadStatus]}`}</Text>
+            <Text style={styles.syncLine}>{`${shortDateTime(scan.scannedAt)} · Data: ${METADATA_LABELS[scan.metadataSyncStatus]} · Foto: ${PHOTO_LABELS[scan.photoUploadStatus]}`}</Text>
             {!!scan.syncError && <Text style={styles.syncError}>{`Alasan: ${scan.syncError}`}</Text>}
           </View>)}
           <Pressable accessibilityRole="button" disabled={syncing} onPress={() => void retrySync()} style={[styles.retry, syncing && styles.syncDisabled]}><Text style={styles.retry}>{syncing ? 'Menyinkronkan...' : 'Coba Lagi'}</Text></Pressable>

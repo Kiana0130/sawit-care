@@ -75,7 +75,11 @@
         "asyncRoutes": {
           "web": true
         }
+      },
+      "eas": {
+        "projectId": "b24500a0-93f8-4a0c-8d32-873715bbaba9"
       }
-    }
+    },
+    "owner": "kiana30"
   }
 }

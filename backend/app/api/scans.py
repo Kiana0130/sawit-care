@@ -292,8 +292,9 @@ async def create_scan(
         image_path.write_bytes(image_data)
         await session.flush()
         usage.scan_count += 1
-        if tree_id := scan.tree_id:
-            await _record_progress(session, tree_id, scan)
+        # No progress record here: a scan is created without a tree, and it is
+        # linked later via PUT /trees/{tree_id}/scans/{scan_id}, which records the
+        # comparison. A tree_id check at this point was always false.
         commit_started = True
         await session.commit()
     except Exception:

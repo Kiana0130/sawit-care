@@ -68,44 +68,7 @@ export function remainingQuota(used: number, isPro: boolean): number | null {
   return Math.max(0, FREE_DAILY_LIMIT - used);
 }
 
-export function canScanOffline(used: number, isPro: boolean): boolean {
-  const remaining = remainingQuota(used, isPro);
-  return remaining === null || remaining > 0;
-}
-
-/** Local usage is reconciled upward only: the server is authoritative for the day. */
-export function reconcileUsage(localCount: number, serverCount: number): number {
-  return Math.max(localCount, serverCount);
-}
-
-/** A scan counts against quota whenever Model 2 produced a verdict, including UNDETERMINED. */
-export function countsAgainstQuota(resultStatus: 'CLASSIFIED' | 'UNDETERMINED'): boolean {
-  return resultStatus === 'CLASSIFIED' || resultStatus === 'UNDETERMINED';
-}
-
 /** Photo is only deletable after the server confirmed upload (NFR-14). */
 export function mayDeleteLocalPhoto(status: PhotoUploadStatus, policy: string | null): boolean {
   return status === 'UPLOADED' && policy === 'AUTO_DELETE';
-}
-
-export function nextRetryCount(current: number): number {
-  return Math.min(current + 1, 1000);
-}
-
-/** Metadata and photo states are independent so a failed photo keeps synced metadata. */
-export function metadataAfterResult(ok: boolean): MetadataSyncStatus {
-  return ok ? 'SYNCED' : 'FAILED';
-}
-
-export function photoAfterResult(ok: boolean, hadPhoto: boolean): PhotoUploadStatus {
-  if (!hadPhoto) return 'NOT_APPLICABLE';
-  return ok ? 'UPLOADED' : 'FAILED';
-}
-
-export function queueEntry(entityId: string, entityType: QueueEntry['entityType'] = 'SCAN', operation: QueueEntry['operation'] = 'CREATE', now: Date = new Date()): Omit<QueueEntry, 'id'> {
-  return { entityType, entityId, operation, retryCount: 0, createdAt: now.toISOString() };
-}
-
-export function pendingCount(scans: LocalScan[]): number {
-  return scans.filter(scan => scan.metadataSyncStatus !== 'SYNCED' || scan.photoUploadStatus === 'NOT_UPLOADED' || scan.photoUploadStatus === 'FAILED').length;
 }

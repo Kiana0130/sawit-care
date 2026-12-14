@@ -24,11 +24,11 @@ export default function TreeMapFallback({ trees, onSelect, userLocation }: {
     return `<!DOCTYPE html>
 <html><head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  html, body, #map { margin: 0; padding: 0; height: 100%; width: 100%; background: #EEF3EA; }
+  html, body, #map { margin: 0; padding: 0; height: 100%; width: 100%; background: #EEF3EA; touch-action: none; }
   .pin { background: #1B5E20; border: 3px solid #fff; border-radius: 50%; width: 18px; height: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
   .me { background: #1565C0; border: 3px solid #fff; border-radius: 50%; width: 16px; height: 16px; }
   .leaflet-control-attribution { font-size: 9px; }
@@ -38,9 +38,25 @@ export default function TreeMapFallback({ trees, onSelect, userLocation }: {
 <script>
   var trees = ${JSON.stringify(points)};
   var me = ${JSON.stringify(me)};
-  var map = L.map('map', { zoomControl: true, attributionControl: true });
+  var map = L.map('map', {
+    zoomControl: true,
+    attributionControl: true,
+    // Pinch, double-tap, wheel and shift-drag all zoom; the map is the point of
+    // this screen, so every gesture is enabled rather than just pan.
+    touchZoom: true,
+    doubleClickZoom: true,
+    scrollWheelZoom: true,
+    boxZoom: true,
+    keyboard: true,
+    zoomSnap: 0.5,
+    zoomDelta: 0.5,
+    maxZoom: 19,
+    minZoom: 3
+  });
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
+    maxNativeZoom: 19,
+    detectRetina: false,
     attribution: '&copy; OpenStreetMap'
   }).addTo(map);
   function pin(cls) {
@@ -51,7 +67,8 @@ export default function TreeMapFallback({ trees, onSelect, userLocation }: {
     var marker = L.marker([t.lat, t.lng], { icon: pin('pin'), title: t.name }).addTo(map);
     marker.bindTooltip(t.name, { direction: 'top', offset: [0, -10] });
     marker.on('click', function () {
-      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'select', id: t.id }));
+      // Guarded so the page also runs in a plain browser for verification.
+      if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'select', id: t.id }));
     });
     bounds.push([t.lat, t.lng]);
   });
@@ -59,10 +76,13 @@ export default function TreeMapFallback({ trees, onSelect, userLocation }: {
     L.marker([me.latitude, me.longitude], { icon: pin('me'), title: 'Lokasi Anda' }).addTo(map);
     bounds.push([me.latitude, me.longitude]);
   }
-  if (bounds.length === 1) map.setView(bounds[0], 16);
-  else if (bounds.length > 1) map.fitBounds(bounds, { padding: [24, 24] });
+  // One tree needs a close view to be useful; several are framed but capped so a
+  // wide spread does not zoom out to a useless regional map.
+  if (bounds.length === 1) map.setView(bounds[0], 18);
+  else if (bounds.length > 1) map.fitBounds(bounds, { padding: [32, 32], maxZoom: 18 });
   else map.setView([-1.14, 116.86], 5);
   setTimeout(function () { map.invalidateSize(); }, 200);
+  window.addEventListener('resize', function () { map.invalidateSize(); });
 </script>
 </body></html>`;
   }, [trees, userLocation]);
@@ -76,6 +96,12 @@ export default function TreeMapFallback({ trees, onSelect, userLocation }: {
         javaScriptEnabled
         domStorageEnabled
         setSupportMultipleWindows={false}
+        // Without these the WebView swallows the pinch gesture before Leaflet sees
+        // it, so the map could only be panned.
+        scalesPageToFit={false}
+        bounces={false}
+        overScrollMode="never"
+        nestedScrollEnabled
         onMessage={event => {
           try {
             const message = JSON.parse(event.nativeEvent.data) as { type?: string; id?: string };
@@ -88,7 +114,7 @@ export default function TreeMapFallback({ trees, onSelect, userLocation }: {
           }
         }}
       />
-      <Text style={styles.caption}>Peta OpenStreetMap · ketuk penanda untuk memilih pohon</Text>
+      <Text style={styles.caption}>Peta OpenStreetMap · cubit untuk zoom · ketuk penanda untuk memilih pohon</Text>
     </View>
   );
 }

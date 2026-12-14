@@ -79,7 +79,11 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
         showPermissionDenied('kamera');
         return;
       }
-      const result = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [4, 3], quality: 0.8 });
+      // No allowsEditing/aspect: Android's forced crop dialog pushed users into
+      // tight close-ups, while the training data is environmental framing (whole
+      // fronds, natural background). Model 2 holds 100% down to a 50% crop but
+      // falls to 42% at 25%, so the framing has to stay the user's choice.
+      const result = await ImagePicker.launchCameraAsync({ quality: 0.9 });
       if (!result.canceled && currentAccount.current === account && currentSession.current === tokenGeneration) setImage(result.assets[0]);
     } catch {
       showMessage('Kamera tidak tersedia', 'Tidak dapat membuka kamera. Silakan coba lagi.');
@@ -93,7 +97,8 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
         showPermissionDenied('galeri foto');
         return;
       }
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [4, 3], quality: 0.8 });
+      // Same rule as the camera: let the user keep the original framing.
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
       if (!result.canceled && currentAccount.current === account && currentSession.current === tokenGeneration) setImage(result.assets[0]);
     } catch {
       showMessage('Galeri tidak tersedia', 'Tidak dapat membuka galeri. Silakan coba lagi.');
@@ -108,16 +113,21 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
     }
     setLoading(true);
     try {
-      // Quota: server while online, local ledger while offline (FR-13, FR-14).
+      // Quota: the server is authoritative while online; the local ledger is only
+      // for offline use (FR-13, FR-14). Falling back to the local count after a
+      // failed online check hid a real problem: a reinstalled app starts at zero,
+      // so the scan was accepted locally and then rejected by the server with 429,
+      // leaving a record that could never sync.
       let remaining: number | null = null;
       if (!offline) {
         try {
           remaining = (await import('@/lib/scan-api').then((module) => module.getScanQuota(tokenGeneration))).remaining;
         } catch {
-          remaining = null;
+          setLoading(false);
+          showMessage('Kuota belum dapat diperiksa', 'Tidak dapat memeriksa sisa kuota ke server. Periksa koneksi lalu coba lagi.');
+          return;
         }
-      }
-      if (remaining === null) {
+      } else {
         const local = await localUsage(account);
         remaining = remainingQuota(local.scanCount, user?.plan === 'pro');
       }
@@ -228,7 +238,7 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
       </View> : <View style={styles.imageContainer}>
         {image ? <Image source={{ uri: image.uri }} style={styles.image} /> : <View style={styles.placeholder}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor="#9E9E9E" size={48} /><Text style={styles.placeholderText}>Belum ada foto dipilih</Text></View>}
       </View>}
-      <View style={styles.hint}><SymbolView name={{ ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }} tintColor="#616161" size={16} /><Text style={styles.hintText}>Foto dari dekat bagian daun yang bermasalah. Penuhi bingkai, pastikan fokus dan cahaya cukup.</Text></View>
+      <View style={styles.hint}><SymbolView name={{ ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }} tintColor="#616161" size={16} /><Text style={styles.hintText}>Foto satu pelepah utuh dari jarak sedang, latar kebun tetap terlihat. Jangan dipotong rapat ke satu titik. Pastikan fokus dan cahaya cukup.</Text></View>
       <View style={styles.buttonRow}>
         <Pressable accessibilityRole="button" style={[styles.buttonSecondary, styles.buttonHalf]} onPress={takePhoto}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Ambil Foto</Text></Pressable>
         <Pressable accessibilityRole="button" style={[styles.buttonSecondary, styles.buttonHalf]} onPress={pickImage}><SymbolView name={{ ios: 'photo', android: 'photo_library', web: 'photo_library' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Galeri</Text></Pressable>

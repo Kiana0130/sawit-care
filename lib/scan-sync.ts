@@ -12,8 +12,6 @@ import {
   setPhotoStatus,
   dequeue,
   bumpRetry,
-  localUsage,
-  setLocalUsage,
 } from '@/lib/local-scan-db';
 import { mayDeleteLocalPhoto, type LocalScan } from '@/lib/local-scan-core';
 
@@ -99,18 +97,4 @@ export async function syncPendingScans(userId: string, generation = getSessionGe
   const after = await listScans(userId, 100);
   const remaining = after.filter(scan => scan.metadataSyncStatus !== 'SYNCED').length;
   return { synced, failed, remaining };
-}
-
-/**
- * Reconcile offline quota with the server (FR-15). The server is authoritative;
- * local counts are raised to at least the server value so offline use is never
- * silently discarded.
- */
-export async function reconcileQuota(userId: string, serverUsed: number): Promise<number> {
-  const local = await localUsage(userId);
-  if (serverUsed > local.scanCount) {
-    await setLocalUsage(userId, serverUsed);
-    return serverUsed;
-  }
-  return local.scanCount;
 }

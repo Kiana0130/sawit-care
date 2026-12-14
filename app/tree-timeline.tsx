@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { request } from '@/lib/api';
 import { getScanPhoto, releaseScanPhoto, type ScanItem, type ScanPhotoSource } from '@/lib/scan-api';
-import { loadTreeTimeline, type TreeTimelinePage } from '@/lib/tree-timeline';
+import { loadTreeTimeline, scanDetailFromTimeline, type TreeTimelinePage } from '@/lib/tree-timeline';
 import { rescanDestination } from '@/lib/tree-rescan';
 
 type Trend = 'IMPROVING' | 'STABLE' | 'WORSENING';
@@ -27,7 +27,7 @@ function TrendBadge({ trend }: { trend: Trend }) {
   </View>;
 }
 
-function TimelinePhoto({ item, number, trend }: { item: ScanItem; number: number; trend?: Trend }) {
+function TimelinePhoto({ item, number, trend, onOpen }: { item: ScanItem; number: number; trend?: Trend; onOpen: () => void }) {
   const [photo, setPhoto] = useState<ScanPhotoSource | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -45,12 +45,12 @@ function TimelinePhoto({ item, number, trend }: { item: ScanItem; number: number
     {photo ? <Image source={photo} style={styles.photo} accessibilityLabel="Foto scan" /> : <View style={styles.placeholder}>{failed ? <Text>Foto tidak tersedia</Text> : <ActivityIndicator />}</View>}
     <Text style={styles.date}>{new Date(item.scanned_at).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Makassar' })} WITA</Text>
     {trend ? <TrendBadge trend={trend} /> : null}
-    <Pressable accessibilityRole="button" onPress={() => router.navigate({ pathname: '/scan-detail', params: { id: item.id } })} style={styles.actionTarget}><Text style={styles.link}>Lihat detail scan</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={onOpen} style={styles.actionTarget}><Text style={styles.link}>Lihat detail scan</Text></Pressable>
   </View>;
 }
 
 export default function TreeTimelineScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, from } = useLocalSearchParams<{ id?: string; from?: string }>();
   const [result, setResult] = useState<TreeTimelinePage | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -115,7 +115,15 @@ export default function TreeTimelineScreen() {
     {id && <Pressable accessibilityRole="button" onPress={() => router.navigate(rescanDestination(id))} style={styles.actionTarget}><Text style={styles.link}>Foto ulang pohon</Text></Pressable>}
     {result && result.total === 1 && <Text style={styles.intro}>Belum ada progress. Foto ulang pohon untuk memantau perkembangannya.</Text>}
     {result && <Text style={styles.intro}>Menampilkan {result.items.length} dari {result.total} foto.</Text>}
-    {result?.items.map((item, index) => <TimelinePhoto key={item.id} item={item} number={index + 1} trend={trends[item.id]} />)}
+    {result?.items.map((item, index) => <TimelinePhoto
+      key={item.id}
+      item={item}
+      number={index + 1}
+      trend={trends[item.id]}
+      // The photo we came from is already on the stack: going back collapses the
+      // cycle instead of pushing a second detail screen.
+      onOpen={() => { if (from && item.id === from) router.back(); else router.push(scanDetailFromTimeline(item.id)); }}
+    />)}
     {result && result.items.length === 0 && <Text style={styles.intro}>Belum ada scan untuk pohon ini.</Text>}
     {!!error && <Text accessibilityRole="alert" style={styles.intro}>{error}</Text>}
     {loading && <ActivityIndicator />}

@@ -28,7 +28,7 @@ function resultLabel(item: { status: string; disease: string | null; confidence:
 }
 
 export default function ScanDetailScreen() {
-  const { id, treeId: suggestedTreeId, linkFailed, cacheResource, cacheOnly } = useLocalSearchParams<{ id?: string; treeId?: string; linkFailed?: string; cacheResource?: string; cacheOnly?: string }>();
+  const { id, treeId: suggestedTreeId, linkFailed, cacheResource, cacheOnly, from } = useLocalSearchParams<{ id?: string; treeId?: string; linkFailed?: string; cacheResource?: string; cacheOnly?: string; from?: string }>();
   const [item, setItem] = useState<Awaited<ReturnType<typeof getScanDetail>> | null>(null);
   const [photo, setPhoto] = useState<ScanPhotoSource | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -199,7 +199,7 @@ export default function ScanDetailScreen() {
           <Text style={styles.locationText}>Lintang: {tree.latitude}</Text>
           <Text style={styles.locationText}>Bujur: {tree.longitude}</Text>
           <Text style={styles.meta}>Koordinat tersimpan dari lokasi perangkat saat penandaan; ketepatan GPS dapat berbeda.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Lihat progress pohon ${tree.name}`} onPress={() => router.navigate(treeTimelineDestination(tree.id))} style={styles.actionTarget}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Lihat progress pohon ${tree.name}`} onPress={() => { if (from === 'timeline') router.back(); else router.navigate(treeTimelineDestination(tree.id, id)); }} style={styles.actionTarget}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
         </View> : null}
         {treeError ? <><Text accessibilityRole="alert" style={styles.body}>{treeError}</Text><Pressable accessibilityRole="button" onPress={() => setTreeRetry(value => value + 1)} style={styles.retry}><Text style={styles.link}>Coba lagi</Text></Pressable></> : null}
       </> : user?.plan !== 'pro' ? <><Text style={styles.body}>Penandaan lokasi tersedia untuk PRO.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/payments')} style={styles.actionTarget}><Text style={styles.link}>Lihat paket PRO</Text></Pressable></> : <>

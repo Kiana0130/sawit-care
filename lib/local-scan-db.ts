@@ -174,15 +174,6 @@ export async function setPhotoStatus(id: string, status: PhotoUploadStatus, remo
   );
 }
 
-export async function removeScan(id: string): Promise<void> {
-  const db = await open();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync('DELETE FROM local_scan_photos WHERE scan_id = ?', [id]);
-    await db.runAsync('DELETE FROM local_scans WHERE id = ?', [id]);
-    await db.runAsync('DELETE FROM sync_queue WHERE entity_id = ?', [id]);
-  });
-}
-
 export async function dequeue(entityId: string): Promise<void> {
   const db = await open();
   await db.runAsync('DELETE FROM sync_queue WHERE entity_id = ?', [entityId]);
@@ -210,12 +201,6 @@ export async function queued(entityId: string): Promise<QueueEntry | null> {
   };
 }
 
-export async function queueDepth(): Promise<number> {
-  const db = await open();
-  const row = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM sync_queue');
-  return row?.count ?? 0;
-}
-
 export async function localUsage(userId: string, date = witaDate()): Promise<LocalScanUsage> {
   const db = await open();
   const row = await db.getFirstAsync<{ scan_count: number }>(
@@ -233,15 +218,6 @@ export async function incrementLocalUsage(userId: string, date = witaDate()): Pr
     [userId, date],
   );
   return (await localUsage(userId, date)).scanCount;
-}
-
-export async function setLocalUsage(userId: string, count: number, date = witaDate()): Promise<void> {
-  const db = await open();
-  await db.runAsync(
-    `INSERT INTO local_scan_usage (user_id, usage_date, scan_count) VALUES (?, ?, ?)
-     ON CONFLICT (user_id, usage_date) DO UPDATE SET scan_count = excluded.scan_count`,
-    [userId, date, count],
-  );
 }
 
 export async function clearUser(userId: string): Promise<void> {

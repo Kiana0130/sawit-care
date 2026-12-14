@@ -54,8 +54,12 @@ async def test_pro_can_export_a4_pdf_with_pending_scan(report_context):
     assert response.status_code == 200
     assert response.headers['content-type'] == 'application/pdf'
     assert response.content.startswith(b'%PDF-')
-    assert b'Menunggu AI' in response.content
     assert b'MediaBox' in response.content
+    # A scan with no condition is reported as unclassified, not as "waiting for
+    # the AI": the model runs on the device, the server never waits for it.
+    text = subprocess.run(['pdftotext', '-', '-'], input=response.content, capture_output=True, check=True).stdout.decode()
+    assert 'Belum terklasifikasi' in text
+    assert 'Menunggu AI' not in text and 'Menunggu model AI' not in text
 
 
 @pytest.mark.asyncio
@@ -90,13 +94,18 @@ async def test_report_rejects_more_than_scan_limit(report_context, monkeypatch):
 async def test_report_contains_only_owners_scans_in_wita_interval(report_context):
     sessions, user, headers = report_context
     other = User(id=uuid4(), name='Other', email='other-report@example.com', password_hash='unused')
+    mine = Tree(id=uuid4(), user_id=user.id, name='Pohon Milik Sendiri', latitude=Decimal('-1.200000'), longitude=Decimal('116.800000'))
+    theirs = Tree(id=uuid4(), user_id=other.id, name='Pohon Milik Orang Lain', latitude=Decimal('-1.300000'), longitude=Decimal('116.900000'))
     ids = [uuid4() for _ in range(5)]
     times = [datetime(2026, 1, 1, 15, 59, 59, tzinfo=timezone.utc), datetime(2026, 1, 1, 16, tzinfo=timezone.utc), datetime(2026, 1, 2, 15, 59, 59, tzinfo=timezone.utc), datetime(2026, 1, 2, 16, tzinfo=timezone.utc), datetime(2026, 1, 1, 17, tzinfo=timezone.utc)]
     async with sessions() as session:
         session.add(other)
         await grant_pro(session, other)
+        session.add_all([mine, theirs])
         for i, timestamp in enumerate(times):
-            session.add(Scan(id=ids[i], client_id=uuid4(), user_id=other.id if i == 4 else user.id, image_path='unused', status='pending', scanned_at=timestamp))
+            owner = other.id if i == 4 else user.id
+            session.add(Scan(id=ids[i], client_id=uuid4(), user_id=owner, image_path='unused', status='pending',
+                             tree_id=theirs.id if i == 4 else mine.id, scanned_at=timestamp))
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
         response = await client.get('/v1/reports/pdf?start_date=2026-01-02&end_date=2026-01-02', headers=headers)
@@ -104,13 +113,20 @@ async def test_report_contains_only_owners_scans_in_wita_interval(report_context
     assert response.status_code == other_response.status_code == 200
     text = subprocess.run(['pdftotext', '-', '-'], input=response.content, capture_output=True, check=True).stdout.decode()
     other_text = subprocess.run(['pdftotext', '-', '-'], input=other_response.content, capture_output=True, check=True).stdout.decode()
-    assert all(str(ids[i]) in text for i in (1, 2))
-    assert all(str(ids[i]) not in text for i in (0, 3, 4))
-    assert str(ids[4]) in other_text and str(ids[1]) not in other_text
-    assert '02-01-2026 00:00 WITA' in text and '02-01-2026 23:59 WITA' in text
+    # The table names the tree instead of printing a raw scan UUID, so the tree
+    # name is what proves the WITA window and the owner filter both apply.
+    assert 'Pohon Milik Sendiri' in text
+    assert 'Pohon Milik Orang Lain' not in text
+    assert 'Pohon Milik Orang Lain' in other_text and 'Pohon Milik Sendiri' not in other_text
+    # Scans at 15:59:59 and 16:00 UTC on 2 January fall inside/outside the WITA day.
+    assert '02-01-2026 00:00' in text and '02-01-2026 23:59' in text
+    assert 'Periode: 02-01-2026 s.d. 02-01-2026 (WITA)' in text
+    # The fixture already holds one scan that lands on 2 January WITA, so the
+    # owner sees 3 of the 5 rows created here and none of the other user's.
     assert 'Jumlah scan: 3' in text
-    assert 'Menunggu AI' in text
-    assert 'Peta sebaran penyakit belum tersedia tanpa hasil AI.' in text
+    assert 'Belum terklasifikasi' in text
+    # The scan UUIDs must not leak into the report at all.
+    assert all(str(scan_id) not in text for scan_id in ids)
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,8 @@ export default function ReportScreen() {
   const { user } = useAuth();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  // Only one calendar may be open at a time; opening the second closes the first.
+  const [openPicker, setOpenPicker] = useState<'start' | 'end' | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -35,8 +37,8 @@ export default function ReportScreen() {
     <Text style={styles.title}>Ekspor Laporan PDF</Text>
     {user?.plan !== 'pro' ? <><Text style={styles.text}>Ekspor laporan tersedia untuk pengguna PRO.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/payments')} style={styles.actionTarget}><Text style={styles.link}>Lihat paket PRO</Text></Pressable></> : <>
       <Text style={styles.text}>Pilih rentang tanggal WITA. Kedua tanggal termasuk dalam laporan. Laporan dibuat dari data terbaru di server, sehingga membutuhkan koneksi internet.</Text>
-      <DatePicker label="Tanggal mulai" value={start} onChange={setStart} disabled={busy} />
-      <DatePicker label="Tanggal akhir" value={end} onChange={setEnd} disabled={busy} />
+      <DatePicker label="Tanggal mulai" value={start} onChange={setStart} disabled={busy} open={openPicker === 'start'} onOpenChange={next => setOpenPicker(next ? 'start' : null)} />
+      <DatePicker label="Tanggal akhir" value={end} onChange={setEnd} disabled={busy} open={openPicker === 'end'} onOpenChange={next => setOpenPicker(next ? 'end' : null)} />
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void generate(); }} style={styles.button}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Generate PDF</Text>}</Pressable>
     </>}
     {!!message && <Text accessibilityLiveRegion="polite" style={styles.text}>{message}</Text>}

@@ -204,6 +204,20 @@ const bottomInset = useBottomInset();
           return;
         }
       }
+      // Offline: the diagnosis was computed on the device, so show it now instead
+      // of parking the user on "Tersimpan di perangkat" until an upload happens.
+      if (classification) {
+        router.push({
+          pathname: '/result',
+          params: {
+            condition: classification.conditionCode,
+            confidence: String(classification.confidence),
+            photoUri,
+            pending: '1',
+          },
+        });
+        return;
+      }
       showMessage('Tersimpan di perangkat', 'Hasil pemeriksaan sudah disimpan dan akan disinkronkan otomatis saat koneksi tersedia. Lihat statusnya di Riwayat.');
       router.push('/(tabs)/history');
     } catch (cause) {

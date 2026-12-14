@@ -91,6 +91,23 @@ async def test_forgot_password_does_not_reveal_whether_the_address_exists(client
 
 
 @pytest.mark.asyncio
+async def test_forgot_password_reports_a_broken_mail_backend(client, db, monkeypatch):
+    """A dead mail backend must not look like a successful request.
+
+    The endpoint answers identically for known and unknown addresses, so the
+    failure cannot be per-address; it is decided before the address is looked at.
+    Without this, the app told the user "check your email" and nothing ever
+    arrived.
+    """
+    from app.core.config import settings as live_settings
+    monkeypatch.setattr(live_settings, 'email_mode', 'smtp')
+    monkeypatch.setattr(live_settings, 'smtp_host', '')
+    response = await client.post('/v1/auth/forgot-password', json={'email': 'siapa-saja@example.com'})
+    assert response.status_code == 503
+    assert response.json()['detail'] == 'EMAIL_UNAVAILABLE'
+
+
+@pytest.mark.asyncio
 async def test_forgot_password_creates_a_token_for_a_registered_address(client, db):
     user = await make_user(db)
     response = await client.post("/v1/auth/forgot-password", json={"email": user.email})

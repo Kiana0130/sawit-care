@@ -239,6 +239,11 @@ async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Dep
     turn this into an account-enumeration oracle.
     """
     user = await db.scalar(select(User).where(User.email == payload.email).with_for_update())
+    # Check the mail backend before looking at the address: this answer does not
+    # depend on who is asking, so it cannot be used to discover accounts, and it
+    # stops the app from claiming "we sent a link" when nothing could be sent.
+    if settings.email_config_issues():
+        raise HTTPException(status_code=503, detail="EMAIL_UNAVAILABLE")
     if user is not None and user.email_verified_at is not None:
         now = datetime.now(timezone.utc)
         # Only the newest link may work, so an older mail in the inbox goes dead.

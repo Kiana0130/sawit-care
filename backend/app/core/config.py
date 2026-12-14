@@ -91,6 +91,13 @@ class Settings(BaseSettings):
             issues.append("missing_smtp_host")
         if not self.smtp_from.strip():
             issues.append("missing_smtp_from")
+        # A link built on a dev host is dead for the person reading the mail, and
+        # nothing else in the system would notice.
+        public = self.app_public_url.strip().rstrip("/")
+        if not public.startswith("https://"):
+            issues.append("app_public_url_not_https")
+        elif "localhost" in public or "127.0.0.1" in public:
+            issues.append("app_public_url_is_localhost")
         return issues
 
     def admin_enabled(self) -> bool:

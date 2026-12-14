@@ -5,7 +5,6 @@ import { SymbolView } from 'expo-symbols';
 
 import { getApiErrorMessage, resendVerification } from '@/lib/api';
 import { showMessage } from '@/lib/feedback';
-import { GoogleSignInCancelled, GoogleSignInUnavailable, getGoogleIdToken, googleSignInConfigured } from '@/lib/google-signin';
 import { useAuth } from '@/providers/auth-provider';
 import { useBottomInset } from '@/lib/use-bottom-inset';
 
@@ -18,29 +17,9 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [unverified, setUnverified] = useState(false);
   const [resending, setResending] = useState(false);
-  const { login, loginWithGoogle, offline } = useAuth();
-
-  const masukDenganGoogle = () => {
-    if (googleSubmitting) return;
-    setGoogleSubmitting(true);
-    setUnverified(false);
-    void getGoogleIdToken()
-      .then((idToken) => loginWithGoogle(idToken))
-      .then(() => showMessage('Login berhasil', 'Selamat datang kembali.'))
-      .catch((error: unknown) => {
-        // Closing the Google sheet is not a failure worth a dialog.
-        if (error instanceof GoogleSignInCancelled) return;
-        if (error instanceof GoogleSignInUnavailable) {
-          showMessage('Google Sign-In', error.message);
-          return;
-        }
-        showMessage('Login gagal', getApiErrorMessage(error, 'Tidak dapat terhubung ke server.'));
-      })
-      .finally(() => setGoogleSubmitting(false));
-  };
+  const { login, offline } = useAuth();
 
   const masuk = () => {
     if (!email.trim() || !password) {
@@ -108,36 +87,6 @@ export default function LoginScreen() {
           <Text accessibilityRole="alert" style={styles.verifyText}>Tidak ada koneksi ke server. Login memerlukan internet karena akun diperiksa di server. Sambungkan kembali, lalu coba lagi.</Text>
         </View> : null}
         <Link href={{ pathname: '/forgot-password' }} asChild><Pressable accessibilityRole="link" style={styles.forgotRow}><Text style={styles.link}>Lupa password?</Text></Pressable></Link>
-        {googleSignInConfigured ? (
-          <>
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>atau</Text>
-              <View style={styles.dividerLine} />
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Masuk dengan Google"
-              accessibilityState={{ disabled: googleSubmitting }}
-              disabled={googleSubmitting}
-              onPress={masukDenganGoogle}
-              style={({ pressed }) => [styles.googleButton, pressed && styles.pressed, googleSubmitting && styles.disabled]}
-            >
-              {googleSubmitting ? <ActivityIndicator color="#3C4043" /> : (
-                <>
-                  <Text style={styles.googleMark}>G</Text>
-                  <Text style={styles.googleButtonText}>Masuk dengan Google</Text>
-                </>
-              )}
-            </Pressable>
-          </>
-        ) : (
-          // Hiding the button entirely made the feature look like it had been
-          // removed. Say why it is unavailable instead of rendering nothing.
-          <View style={styles.googleUnavailable}>
-            <Text style={styles.googleUnavailableText}>Masuk dengan Google belum diaktifkan pada build ini. Gunakan email dan password.</Text>
-          </View>
-        )}
         <View style={styles.footerRow}>
           <Text style={styles.footerText}>Belum punya akun? </Text>
           <Link href={{ pathname: '/register' }} asChild><Pressable accessibilityRole="link" style={styles.footerLink}><Text style={styles.link}>Daftar di sini</Text></Pressable></Link>
@@ -158,8 +107,6 @@ const styles = StyleSheet.create({
   notice: { color: '#17652F', fontSize: 14, lineHeight: 20, marginTop: 16, textAlign: 'center' },
   verifyBox: { backgroundColor: '#FFF7E4', borderColor: '#F0DDA7', borderWidth: 1, borderRadius: 12, marginTop: 16, padding: 14, gap: 10 },
   verifyText: { color: '#775300', fontSize: 13, lineHeight: 19 },
-  googleUnavailable: { marginTop: 18, padding: 12, borderRadius: 10, backgroundColor: '#F1F3F1' },
-  googleUnavailableText: { color: '#5A6B5E', fontSize: 12, lineHeight: 18, textAlign: 'center' },
   forgotRow: { alignSelf: 'center', marginTop: 16, minHeight: 44, justifyContent: 'center' },
   verifyButton: { alignItems: 'center', borderColor: '#B98A00', borderRadius: 10, borderWidth: 1, justifyContent: 'center', minHeight: 44 },
   verifyButtonText: { color: '#775300', fontSize: 14, fontWeight: '800' },
@@ -170,12 +117,6 @@ const styles = StyleSheet.create({
   passwordToggle: { alignItems: 'center', justifyContent: 'center', minWidth: 48, minHeight: 48, paddingHorizontal: 12 },
   primaryButton: { alignItems: 'center', backgroundColor: PRIMARY, borderRadius: 10, justifyContent: 'center', marginTop: 26, minHeight: 52 },
   primaryButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
-  dividerRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 20 },
-  dividerLine: { backgroundColor: '#E0E0E0', flex: 1, height: 1 },
-  dividerText: { color: '#9E9E9E', fontSize: 13 },
-  googleButton: { alignItems: 'center', borderColor: '#DADCE0', borderRadius: 10, borderWidth: 1, flexDirection: 'row', gap: 10, justifyContent: 'center', marginTop: 16, minHeight: 52 },
-  googleMark: { color: '#4285F4', fontSize: 19, fontWeight: '900' },
-  googleButtonText: { color: '#3C4043', fontSize: 15, fontWeight: '700' },
   footerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
   footerLink: { minHeight: 48, minWidth: 48, justifyContent: 'center' },
   footerText: { color: '#757575', fontSize: 14 },

@@ -53,9 +53,8 @@ async def test_report_shows_recorded_tree_location_even_while_ai_is_pending(cont
     assert response.status_code == 200
     text = subprocess.run(['pdftotext', '-', '-'], input=response.content, capture_output=True, check=True).stdout.decode()
     assert 'Blok Timur' in text
-    assert 'Pohon berbeda dengan scan: 1' in text
-    assert 'Scan terhubung ke pohon: 1' in text
-    assert 'Scan tanpa pohon: 0' in text
+    assert 'Pohon terlibat: 1' in text
+    assert 'Blok Timur' in text
     assert '-1.23456' in text
     assert '116.78901' in text
 

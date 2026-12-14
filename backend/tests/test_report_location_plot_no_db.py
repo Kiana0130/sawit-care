@@ -13,8 +13,8 @@ async def test_report_plots_unique_locations_without_claiming_disease(monkeypatc
     monkeypatch.setattr(reports, 'effective_plan', lambda user: 'pro')
     now = datetime(2026, 1, 2, tzinfo=timezone.utc)
     tree = uuid4()
-    rows = [SimpleNamespace(id=uuid4(), scanned_at=now, tree_id=tree, name='Blok A', latitude=-1., longitude=116.),
-            SimpleNamespace(id=uuid4(), scanned_at=now, tree_id=tree, name='Blok A', latitude=-1., longitude=116.)]
+    rows = [SimpleNamespace(id=uuid4(), scanned_at=now, tree_id=tree, tree_name='Blok A', latitude=-1., longitude=116., condition_name=None, treatment=None, confidence=None),
+            SimpleNamespace(id=uuid4(), scanned_at=now, tree_id=tree, tree_name='Blok A', latitude=-1., longitude=116., condition_name=None, treatment=None, confidence=None)]
 
     class Session:
         async def execute(self, query):

@@ -2,9 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { PropsWithChildren } from 'react';
 import { router } from 'expo-router';
 
-import { bindSessionIdentity, changePassword as apiChangePassword, clearSessionIdentity, clearSessionTokens, getSessionGeneration, deleteAccount as apiDeleteAccount, getProfile, googleLogin as apiGoogleLogin, login as apiLogin, logout as apiLogout, register as apiRegister, updateProfile as apiUpdateProfile, User } from '@/lib/api';
+import { bindSessionIdentity, changePassword as apiChangePassword, clearSessionIdentity, clearSessionTokens, getSessionGeneration, deleteAccount as apiDeleteAccount, getProfile, login as apiLogin, logout as apiLogout, register as apiRegister, updateProfile as apiUpdateProfile, User } from '@/lib/api';
 import type { RegisterResult } from '@/lib/api';
-import { getAccessToken, isLogoutMarked } from '@/lib/auth-storage';
+import { getAccessToken, getRefreshToken, isLogoutMarked } from '@/lib/auth-storage';
+import { offlineIdentity } from '@/lib/offline-identity';
 import { readCache } from '@/lib/offline-storage';
 import { startConnectivityMonitor } from '@/lib/connectivity-monitor';
 import { saveEntitlement, offlinePlan } from '@/lib/entitlement-cache';
@@ -18,7 +19,6 @@ type AuthContextValue = {
   offline: boolean;
   reconnect: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  loginWithGoogle: (idToken: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<RegisterResult>;
   updateProfile: (name: string, email: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -74,20 +74,23 @@ export function AuthProvider({ children }: PropsWithChildren) {
         await clearSessionTokens(tokenGeneration).catch(() => {});
         await identityMutation(generation, async () => { await clearSessionIdentity(tokenGeneration); });
       } else if (error && typeof error === 'object' && 'status' in error && error.status === 0) {
-        // Offline identity restoration stays disabled until end-to-end account
-        // isolation, authorization, and native storage behavior are verified.
         setOffline(true);
-        // Keep only an already authenticated in-memory session. Cold-start
-        // restoration from persisted identity remains disabled.
-        // PRO offline requires a server verification at most seven days old (NFR-15).
-        setUser(current => {
-          if (!current || current.plan !== 'pro') return current;
-          void offlinePlan(current.id).then(plan => {
-            if (plan !== 'pro') setUser(latest => latest && latest.id === current.id ? { ...latest, plan: 'free', subscription_end_date: null } : latest);
-          });
-          return current;
-        });
-
+        // Cold start without a network used to stop at this point, so a returning
+        // user was stuck on the login screen even though their session was still
+        // stored. The cached identity is fingerprinted against the refresh token,
+        // so it can only ever restore the account that saved it.
+        const refreshToken = await getRefreshToken();
+        if (generation !== session.generation) return;
+        const cached = await offlineIdentity.restore(refreshToken);
+        if (generation !== session.generation) return;
+        if (cached) {
+          setTokenGeneration(tokenGeneration);
+          // NFR-15: PRO may be used offline only while the last server
+          // verification is at most seven days old.
+          const plan = cached.plan === 'pro' ? await offlinePlan(cached.id) : 'free';
+          if (generation !== session.generation) return;
+          setUser(plan === 'pro' ? cached : { ...cached, plan: 'free', subscription_end_date: null });
+        }
       } else {
         setUser(null);
       }
@@ -141,21 +144,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
     async login(email, password) {
       const generation = ++session.generation;
       const pending = apiLogin(email, password);
-      const tokenGeneration = getSessionGeneration();
-      const result = await pending;
-      if (generation !== session.generation) return;
-      await identityMutation(generation, async () => { await bindSessionIdentity(tokenGeneration, result.user, result.tokens.refresh_token); });
-      if (generation !== session.generation) return;
-      setLoading(false);
-      session.locked = false;
-      setServerAuthorized(true); setOffline(false);
-      setTokenGeneration(tokenGeneration);
-      setUser(result.user);
-      router.replace('/(tabs)');
-    },
-    async loginWithGoogle(idToken) {
-      const generation = ++session.generation;
-      const pending = apiGoogleLogin(idToken);
       const tokenGeneration = getSessionGeneration();
       const result = await pending;
       if (generation !== session.generation) return;

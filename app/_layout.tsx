@@ -7,6 +7,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import 'react-native-reanimated';
 
 import { useColorScheme } from '@/components/useColorScheme';
+import { isEntryRoute, isPublicRoute } from '@/lib/public-routes';
 import { OfflineBanner } from '@/components/offline-banner';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
@@ -62,10 +63,12 @@ function RootLayoutNav() {
           <Stack.Screen name="login" options={{ headerShown: false }} />
           <Stack.Screen name="register" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="result" options={{ title: 'Hasil Deteksi' }} />
+          <Stack.Screen name="result" options={{ title: 'Hasil Pemeriksaan' }} />
           <Stack.Screen name="help" options={{ title: 'Bantuan' }} />
           <Stack.Screen name="photo-settings" options={{ title: 'Penyimpanan Foto' }} />
           <Stack.Screen name="payments" options={{ title: 'Upgrade ke PRO' }} />
+          {/* Without an entry the header falls back to the raw route name ("report"). */}
+          <Stack.Screen name="report" options={{ title: 'Buat Laporan' }} />
           <Stack.Screen name="verify-email" options={{ title: 'Konfirmasi Email' }} />
           <Stack.Screen name="forgot-password" options={{ title: 'Lupa Password' }} />
           <Stack.Screen name="reset-password" options={{ title: 'Atur Ulang Password' }} />
@@ -79,7 +82,9 @@ function RootLayoutNav() {
 function AuthGate({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const pathname = usePathname();
-  const isPublicRoute = pathname === '/login' || pathname === '/register';
+  // Password recovery and email confirmation happen before anyone is signed in,
+  // so they must not be gated on a session.
+  const publicRoute = isPublicRoute(pathname);
 
   if (loading) {
     return (
@@ -90,8 +95,10 @@ function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!user && !isPublicRoute) return <Redirect href="/login" />;
-  if (user && isPublicRoute) return <Redirect href="/(tabs)" />;
+  if (!user && !publicRoute) return <Redirect href="/login" />;
+  // Only the two entry screens bounce a signed-in user away; a signed-in user may
+  // still need to open the reset form from an email or see the confirmation page.
+  if (user && isEntryRoute(pathname)) return <Redirect href="/(tabs)" />;
   return children;
 }
 

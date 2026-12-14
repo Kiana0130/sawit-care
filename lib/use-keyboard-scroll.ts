@@ -3,22 +3,38 @@ import { findNodeHandle } from 'react-native';
 import type { ComponentRef } from 'react';
 import type { ScrollView } from 'react-native';
 
+import { nodeCandidate } from '@/lib/keyboard-scroll-target';
+
 /**
  * Keeps the focused input above the keyboard.
  *
  * Android resizes the window when the keyboard opens, but a ScrollView never
- * scrolls to the focused field on its own (that is iOS-only behaviour).
+ * scrolls to the focused field on its own (that is iOS-only behaviour), so a
+ * form near the bottom stayed hidden behind the keyboard.
  *
- * Scrolling to the END of the content was the previous approach, and it is wrong
- * for a form that sits in the middle of a long list: the view jumps past the
- * field to the bottom of the screen, so "Nama pohon" stayed hidden. Scroll the
- * focused node itself into view instead.
+ * The handler is written as `onFocus={scrollToInput}` in several screens, so it
+ * receives a SyntheticEvent. Passing that event straight to `findNodeHandle`
+ * threw inside `findHostInstance` ("Argument appears to not be a ReactComponent.
+ * Keys: _defaultPrevented, _type, _bubbles …") and crashed the app as soon as a
+ * text field was tapped. `nodeCandidate` decides what the argument really is, and
+ * a failed lookup falls back to scrolling rather than throwing.
  */
 export function useKeyboardScroll() {
   const ref = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const scrollToInput = useCallback((target?: unknown) => {
-    const node = typeof target === 'number' ? target : target ? findNodeHandle(target as never) : null;
+    const candidate = nodeCandidate(target as never);
+    let node: number | null = null;
+    if (typeof candidate === 'number') {
+      node = candidate;
+    } else if (candidate) {
+      try {
+        node = findNodeHandle(candidate as never) ?? null;
+      } catch {
+        // Never let a focus handler take the screen down.
+        node = null;
+      }
+    }
     // The window resize lands a frame or two after focus; measuring immediately
     // would use the pre-keyboard layout and stop short of the field.
     setTimeout(() => {
@@ -30,8 +46,6 @@ export function useKeyboardScroll() {
         scroll.scrollResponderScrollNativeHandleToKeyboard(node, 24, true);
         return;
       }
-      // No node handle (or an RN build without the helper): keep the old
-      // behaviour rather than leaving the field unreachable.
       scroll.scrollToEnd?.({ animated: true });
     }, 280);
   }, []);

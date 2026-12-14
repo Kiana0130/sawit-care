@@ -10,7 +10,7 @@ from app.api import reports
 @pytest.mark.asyncio
 async def test_plot_counts_distinct_coordinates_not_tree_ids(monkeypatch):
     monkeypatch.setattr(reports, 'effective_plan', lambda user: 'pro')
-    rows = [SimpleNamespace(id=uuid4(), scanned_at=datetime(2026, 1, 2, tzinfo=timezone.utc), tree_id=uuid4(), name='Tree', latitude=1., longitude=2.) for _ in range(2)]
+    rows = [SimpleNamespace(id=uuid4(), scanned_at=datetime(2026, 1, 2, tzinfo=timezone.utc), tree_id=uuid4(), tree_name='Tree', latitude=1., longitude=2., condition_name=None, treatment=None, confidence=None) for _ in range(2)]
     class Session:
         async def execute(self, query):
             return SimpleNamespace(all=lambda: rows)
@@ -22,7 +22,7 @@ async def test_plot_counts_distinct_coordinates_not_tree_ids(monkeypatch):
 @pytest.mark.asyncio
 async def test_plot_warns_when_longitudes_span_antimeridian(monkeypatch):
     monkeypatch.setattr(reports, 'effective_plan', lambda user: 'pro')
-    rows = [SimpleNamespace(id=uuid4(), scanned_at=datetime(2026, 1, 2, tzinfo=timezone.utc), tree_id=uuid4(), name='Tree', latitude=1., longitude=lon) for lon in (179.9, -179.9)]
+    rows = [SimpleNamespace(id=uuid4(), scanned_at=datetime(2026, 1, 2, tzinfo=timezone.utc), tree_id=uuid4(), tree_name='Tree', latitude=1., longitude=lon, condition_name=None, treatment=None, confidence=None) for lon in (179.9, -179.9)]
     class Session:
         async def execute(self, query):
             return SimpleNamespace(all=lambda: rows)

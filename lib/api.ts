@@ -107,6 +107,9 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
     REQUEST_FAILED: 'Permintaan belum berhasil. Coba lagi.',
     REQUEST_TIMEOUT: 'Layanan terlalu lama merespons. Periksa koneksi internet dan coba lagi.',
     NETWORK_ERROR: 'Tidak dapat terhubung ke layanan. Periksa koneksi internet dan coba lagi.',
+    EMAIL_UNAVAILABLE: 'Pengiriman email sedang tidak tersedia. Coba lagi nanti atau hubungi admin.',
+    RESET_TOKEN_INVALID: 'Kode tidak valid atau sudah dipakai. Minta tautan baru.',
+    RESET_TOKEN_EXPIRED: 'Kode sudah kedaluwarsa. Minta tautan baru.',
   };
   return messages[error.code] ?? error.message ?? fallback;
 }
@@ -310,28 +313,6 @@ export async function login(email: string, password: string): Promise<AuthRespon
 
 export async function getProfile(): Promise<User> {
   return request<User>('/users/me');
-}
-
-/**
- * Sign in with a Google ID token. The token is verified by the server; the app
- * never decides who the user is.
- */
-export async function googleLogin(idToken: string): Promise<AuthResponse> {
-  const generation = ++sessionGeneration;
-  await logoutPending;
-  const deviceId = await getDeviceId();
-  const result = await request<AuthResponse>('/auth/google', {
-    method: 'POST',
-    body: JSON.stringify({ id_token: idToken, ...(deviceId ? { device_id: deviceId } : {}) }),
-  }, generation);
-  if (!await mutateTokens(generation, async () => {
-    await offlineIdentity.clear();
-    if (generation === sessionGeneration) await saveTokens(result.tokens.access_token, result.tokens.refresh_token);
-    if (generation === sessionGeneration) await clearLogoutMark();
-  })) {
-    throw new ApiError(401, 'UNAUTHENTICATED', 'Session superseded');
-  }
-  return result;
 }
 
 export async function updateProfile(name: string, email: string): Promise<User> {

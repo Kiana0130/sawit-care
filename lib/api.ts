@@ -162,13 +162,22 @@ export async function requestResponse(path: string, init: RequestInit = {}, retr
     assertSessionGeneration(generation);
     response = await fetchWithTimeout(`${API_URL ?? 'http://localhost:8000/v1'}${path}`, { ...init, headers });
   } catch (error) {
-    if (generation === sessionGeneration) setServerAuthorized(false);
+    // A network failure says nothing about the session. Revoking authorization
+    // here made one hiccup permanent: every later request short-circuited with
+    // "mode offline" until the user signed out and back in. Only an auth failure
+    // (401) may revoke it; connectivity is handled by the offline monitor.
     if (error instanceof ApiError) throw error;
     throw new ApiError(0, 'NETWORK_ERROR', 'Tidak dapat terhubung ke layanan. Periksa koneksi internet dan coba lagi.');
   }
 
   assertSessionGeneration(generation);
-  if (response.ok) return response;
+  if (response.ok) {
+    // Any successful authenticated call proves the session works, so a stale
+    // "unauthorized" flag from an earlier failure heals by itself instead of
+    // waiting for the user to sign out and back in.
+    if (generation === sessionGeneration) setServerAuthorized(true);
+    return response;
+  }
 
   if (response.status === 401 && retry && generation === sessionGeneration && path !== '/auth/refresh' && path !== '/auth/login' && path !== '/auth/register') {
     const refreshed = await refreshSession(generation);
@@ -203,7 +212,7 @@ async function refreshSession(generation: number): Promise<boolean> {
           body: JSON.stringify({ refresh_token: refreshToken }),
         });
       } catch (error) {
-        if (generation === sessionGeneration) setServerAuthorized(false);
+        // Same rule as requestResponse: a network failure is not an auth failure.
         if (error instanceof ApiError) throw error;
         throw new ApiError(0, 'NETWORK_ERROR', 'Tidak dapat terhubung ke layanan. Periksa koneksi internet dan coba lagi.');
       }

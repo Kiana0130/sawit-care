@@ -179,6 +179,15 @@ async def reconcile(order_id, db, owner=None, allow_unstarted=False, review_reve
     if payment is None:
         raise HTTPException(404, "RESOURCE_NOT_FOUND")
     result = await midtrans_request("GET", f"https://api.sandbox.midtrans.com/v2/{payment.order_id}/status")
+    # Midtrans answers an unknown order with HTTP 200 and status_code "404"
+    # ("Transaction doesn't exist."). Snap only creates the transaction when the
+    # payment page is opened, so an abandoned checkout legitimately has no
+    # provider record. Normalise that to "not found" here, where both the real
+    # transport and a stubbed one pass through: otherwise it fails amount/order
+    # validation and surfaces as PAYMENT_STATUS_INVALID, leaving the user unable
+    # to either check or cancel the transaction.
+    if result is not None and str(result.get("status_code")) == "404":
+        result = None
     granted = await db.scalar(select(Subscription.id).where(Subscription.payment_id == payment.id))
     if result is None:
         if allow_unstarted and payment.paid_at is None and granted is None \

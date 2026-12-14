@@ -85,6 +85,44 @@ async def test_cancel_refuses_a_transaction_that_was_already_granted(payment_cli
 
 
 @pytest.mark.asyncio
+async def test_provider_not_found_is_not_a_validation_error(payment_client, monkeypatch):
+    """Midtrans answers an unknown order with HTTP 200 and status_code "404".
+
+    Snap only creates the transaction when the payment page is opened, so an
+    abandoned checkout legitimately has no provider record. That must read as
+    "not started yet", not as a corrupt response: previously it surfaced as
+    PAYMENT_STATUS_INVALID, so the user could neither check nor cancel it.
+    """
+    sandbox(monkeypatch)
+    client, sessions = payment_client
+    async with sessions() as db:
+        user = await db.scalar(select(User))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='never-opened',
+                       transaction_status='pending', gross_amount=25000,
+                       redirect_url='https://app.sandbox.midtrans.com/snap/v4/redirection/abc'))
+        await db.commit()
+
+    async def provider(method, url, body=None):
+        assert method == 'GET'
+        return {'status_code': '404', 'status_message': "Transaction doesn't exist.",
+                'transaction_status': None, 'order_id': None, 'gross_amount': None}
+    monkeypatch.setattr(payments, 'midtrans_request', provider)
+
+    checked = await client.get('/v1/payments/never-opened')
+    assert checked.status_code == 200
+    assert checked.json()['status'] == 'pending'
+
+    cancelled = await client.post('/v1/payments/never-opened/cancel')
+    assert cancelled.status_code == 200
+    assert cancelled.json()['status'] == 'cancel'
+
+    async with sessions() as db:
+        payment = await db.scalar(select(Payment).where(Payment.order_id == 'never-opened'))
+        assert payment.transaction_status == 'cancel'
+        assert await db.scalar(select(Subscription)) is None
+
+
+@pytest.mark.asyncio
 async def test_cancel_grants_when_the_provider_says_it_was_paid(payment_client, monkeypatch):
     """Cancelling must not swallow money: if Midtrans reports settlement the
     subscription is created and the user is told the payment succeeded."""

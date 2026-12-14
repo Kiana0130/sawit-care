@@ -97,20 +97,32 @@ export default function UpgradeScreen() {
    *
    * Closing the browser is not proof of payment, so the status always comes from
    * the server. Without this the user had to reopen the app to see PRO active.
+   * Settlement can lag a moment behind the provider's success screen, so the
+   * status is polled a few times before giving up.
    */
   const pay = async (payment: Payment) => {
     if (!payment.redirect_url || !safeCheckoutUrl(payment.redirect_url)) throw new Error('invalid checkout URL');
     await openAuthorizedCheckout(payment.redirect_url, assertServerAuthorized, WebBrowser.openBrowserAsync);
-    const updated = await api.status(payment.order_id).catch(() => null);
+    const settled = (status: string) => status === 'settlement' || status === 'capture';
+    let updated: Payment | null = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      updated = await api.status(payment.order_id).catch(() => null);
+      if (!updated) break;
+      setItems(current => current.map(item => item.order_id === updated!.order_id ? updated! : item));
+      if (settled(updated.status)) break;
+      if (!['pending', 'created', 'checkout_uncertain'].includes(updated.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    try { await refreshProfile(); } catch { /* profile refresh is best effort */ }
     if (!updated) {
       setNotice('Halaman pembayaran ditutup. Tekan "Periksa status" untuk memperbarui.');
-      return;
+    } else if (settled(updated.status)) {
+      setNotice('Pembayaran berhasil. Paket PRO sudah aktif.');
+    } else if (updated.status === 'pending') {
+      setNotice('Pembayaran belum diterima. Kalau di halaman Midtrans muncul tulisan "Payment completed", itu petunjuk cara bayar, bukan bukti pembayaran. Selesaikan sampai muncul bukti pembayaran, lalu tekan "Periksa status".');
+    } else {
+      setNotice('Status pembayaran sudah diperbarui.');
     }
-    setItems(current => current.map(item => item.order_id === updated.order_id ? updated : item));
-    try { await refreshProfile(); } catch { /* profile refresh is best effort */ }
-    if (updated.status === 'paid') setNotice('Pembayaran berhasil. Paket PRO sudah aktif.');
-    else if (updated.status === 'pending') setNotice('Pembayaran belum diterima. Selesaikan pembayaran, lalu tekan "Periksa status".');
-    else setNotice('Status pembayaran sudah diperbarui.');
   };
 
   const open = (payment: Payment) => void run(async () => { await pay(payment); });

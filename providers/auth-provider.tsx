@@ -103,6 +103,27 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return unsubscribe;
   }, [loadSession]);
 
+  /**
+   * Re-read the account from the server.
+   *
+   * Must keep a stable identity across renders: screens call it from
+   * `useFocusEffect`, so a callback that changes whenever `user` changes makes
+   * the effect re-run forever (visible as a spinner that never stops).
+   * It also keeps the previous object when nothing changed, so a refresh does
+   * not by itself trigger another render pass.
+   */
+  const refreshProfile = useCallback(async () => {
+    const updated = await getProfile();
+    setUser(current => {
+      if (!current || current.id !== updated.id) return current;
+      const same = current.name === updated.name
+        && current.email === updated.email
+        && current.plan === updated.plan
+        && (current.subscription_end_date ?? null) === (updated.subscription_end_date ?? null);
+      return same ? current : updated;
+    });
+  }, []);
+
   const value = useMemo<AuthContextValue>(() => ({
     user,
     tokenGeneration,
@@ -150,8 +171,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setUser(current => current && current.id === updated.id ? updated : current);
     },
     async refreshProfile() {
-      const updated = await getProfile();
-      setUser(current => current && current.id === updated.id ? updated : current);
+      await refreshProfile();
     },
     async changePassword(currentPassword, newPassword) {
       const generation = session.generation;
@@ -215,7 +235,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         }
       }
     },
-  }), [loading, user, tokenGeneration, offline, loadSession, session, identityMutation]);
+  }), [loading, user, tokenGeneration, offline, loadSession, refreshProfile, session, identityMutation]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

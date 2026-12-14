@@ -55,5 +55,14 @@
     "test": "vitest run",
     "test:watch": "vitest"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": [
+          "react-native-fast-tflite"
+        ]
+      }
+    }
+  }
 }

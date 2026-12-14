@@ -1,19 +1,27 @@
-import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { router, type Href } from 'expo-router';
+import { router, useFocusEffect, type Href } from 'expo-router';
 
 import { getApiErrorMessage } from '@/lib/api';
 import { showConfirm, showMessage } from '@/lib/feedback';
 import { validatePasswordChange, validateProfileFields } from '@/lib/profile-validation';
 import { useAuth } from '@/providers/auth-provider';
+import { useKeyboardScroll } from '@/lib/use-keyboard-scroll';
 
 type Form = 'profile' | 'password' | 'delete' | null;
 
 export default function ProfileScreen() {
-  const { changePassword, deleteAccount, logout, updateProfile, user } = useAuth();
+  const { changePassword, deleteAccount, logout, refreshProfile, updateProfile, user } = useAuth();
+  const { ref: scrollRef, scrollToInput } = useKeyboardScroll();
   const [form, setForm] = useState<Form>(null);
   const [name, setName] = useState('');
+
+  // A PRO grant or an expiry made elsewhere must show up as soon as this tab is
+  // opened, not only after a full sign-out and sign-in.
+  useFocusEffect(useCallback(() => {
+    void refreshProfile().catch(() => {});
+  }, [refreshProfile]));
 
   const [visible, setVisible] = useState({ current: false, next: false, confirmation: false });
   const [currentPassword, setCurrentPassword] = useState('');
@@ -74,8 +82,8 @@ export default function ProfileScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.container} behavior="padding">
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <Text style={styles.heading}>Profil Saya</Text>
         <Text style={styles.subheading}>Kelola informasi dan keamanan akun Anda</Text>
         <View style={styles.hero}>
@@ -94,7 +102,8 @@ export default function ProfileScreen() {
           <ProfileRow title="Password" detail="Ubah password akun Anda" action={() => open('password')} disabled={!user || busy} />
         </View>
         <Text style={styles.section}>PENGATURAN</Text>
-        <Pressable accessibilityRole="button" disabled={!user || busy} onPress={() => router.push('/photo-settings' as Href)} style={styles.primary}><Text style={styles.primaryText}>Penyimpanan foto</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={!user || busy} onPress={() => router.push('/photo-settings' as Href)} style={styles.primary}><Text style={styles.primaryText}>Foto di perangkat</Text></Pressable>
+        <Text style={styles.hint}>Atur apakah foto scan disimpan di HP setelah terkirim ke server.</Text>
         <Text style={styles.section}>BANTUAN</Text>
         <Pressable accessibilityRole="button" onPress={() => router.push('/help')} style={styles.primary}><Text style={styles.primaryText}>Bantuan dan pertanyaan umum</Text></Pressable>
         <Text style={styles.section}>LANGGANAN</Text>
@@ -104,9 +113,9 @@ export default function ProfileScreen() {
           <Text style={styles.formTitle}>Hapus akun permanen</Text>
           <Text style={styles.hint}>Akun, foto dan riwayat scan, pohon, serta riwayat pembayaran akan dihapus dan tidak dapat dipulihkan.</Text>
           <Text style={styles.label}>Password saat ini</Text>
-          <TextInput accessibilityLabel="Password saat ini untuk hapus akun" autoCapitalize="none" autoCorrect={false} secureTextEntry maxLength={128} editable={!busy} onChangeText={setCurrentPassword} style={styles.input} value={currentPassword} />
+          <TextInput onFocus={scrollToInput} accessibilityLabel="Password saat ini untuk hapus akun" autoCapitalize="none" autoCorrect={false} secureTextEntry maxLength={128} editable={!busy} onChangeText={setCurrentPassword} style={styles.input} value={currentPassword} />
           <Text style={styles.label}>Ketik HAPUS untuk konfirmasi</Text>
-          <TextInput accessibilityLabel="Ketik HAPUS untuk konfirmasi" autoCapitalize="characters" autoCorrect={false} maxLength={20} editable={!busy} onChangeText={setConfirmation} style={styles.input} value={confirmation} />
+          <TextInput onFocus={scrollToInput} accessibilityLabel="Ketik HAPUS untuk konfirmasi" autoCapitalize="characters" autoCorrect={false} maxLength={20} editable={!busy} onChangeText={setConfirmation} style={styles.input} value={confirmation} />
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           <Pressable accessibilityRole="button" disabled={busy} onPress={confirmDelete} style={[styles.logout, busy && styles.disabled]}>{busy ? <ActivityIndicator /> : <Text style={styles.logoutText}>Hapus akun permanen</Text>}</Pressable>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => open(null)} style={styles.cancel}><Text style={styles.cancelText}>Batal</Text></Pressable>
@@ -115,18 +124,18 @@ export default function ProfileScreen() {
           {form === 'password' ? <>
             <Text style={styles.label}>Password saat ini</Text>
             <View style={styles.passwordRow}>
-              <TextInput accessibilityLabel="Password saat ini" autoCapitalize="none" autoCorrect={false} secureTextEntry={!visible.current} maxLength={128} editable={!busy} onChangeText={setCurrentPassword} style={styles.passwordInput} value={currentPassword} />
+              <TextInput onFocus={scrollToInput} accessibilityLabel="Password saat ini" autoCapitalize="none" autoCorrect={false} secureTextEntry={!visible.current} maxLength={128} editable={!busy} onChangeText={setCurrentPassword} style={styles.passwordInput} value={currentPassword} />
               <Pressable accessibilityRole="button" accessibilityLabel={`${visible.current ? 'Sembunyikan' : 'Tampilkan'} password saat ini`} disabled={busy} onPress={() => setVisible(current => ({ ...current, current: !current.current }))} style={styles.visibility}><SymbolView name={visible.current ? { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' } : { ios: 'eye', android: 'visibility', web: 'visibility' }} tintColor="#1B5E20" size={19} /></Pressable>
             </View>
             <Text style={styles.label}>Password baru</Text>
             <View style={styles.passwordRow}>
-              <TextInput accessibilityLabel="Password baru" autoCapitalize="none" autoCorrect={false} secureTextEntry={!visible.next} maxLength={128} editable={!busy} onChangeText={setNewPassword} style={styles.passwordInput} value={newPassword} />
+              <TextInput onFocus={scrollToInput} accessibilityLabel="Password baru" autoCapitalize="none" autoCorrect={false} secureTextEntry={!visible.next} maxLength={128} editable={!busy} onChangeText={setNewPassword} style={styles.passwordInput} value={newPassword} />
               <Pressable accessibilityRole="button" accessibilityLabel={`${visible.next ? 'Sembunyikan' : 'Tampilkan'} password baru`} disabled={busy} onPress={() => setVisible(current => ({ ...current, next: !current.next }))} style={styles.visibility}><SymbolView name={visible.next ? { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' } : { ios: 'eye', android: 'visibility', web: 'visibility' }} tintColor="#1B5E20" size={19} /></Pressable>
             </View>
             <Text style={styles.hint}>Minimal 12 karakter.</Text>
             <Text style={styles.label}>Konfirmasi password baru</Text>
             <View style={styles.passwordRow}>
-              <TextInput accessibilityLabel="Konfirmasi password baru" autoCapitalize="none" autoCorrect={false} secureTextEntry={!visible.confirmation} maxLength={128} editable={!busy} onChangeText={setConfirmation} style={styles.passwordInput} value={confirmation} />
+              <TextInput onFocus={scrollToInput} accessibilityLabel="Konfirmasi password baru" autoCapitalize="none" autoCorrect={false} secureTextEntry={!visible.confirmation} maxLength={128} editable={!busy} onChangeText={setConfirmation} style={styles.passwordInput} value={confirmation} />
               <Pressable accessibilityRole="button" accessibilityLabel={`${visible.confirmation ? 'Sembunyikan' : 'Tampilkan'} konfirmasi password baru`} disabled={busy} onPress={() => setVisible(current => ({ ...current, confirmation: !current.confirmation }))} style={styles.visibility}><SymbolView name={visible.confirmation ? { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' } : { ios: 'eye', android: 'visibility', web: 'visibility' }} tintColor="#1B5E20" size={19} /></Pressable>
             </View>
           </> : <>

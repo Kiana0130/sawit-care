@@ -43,7 +43,7 @@ export default function TreeRescanScreen() {
       <Text style={styles.title}>Scan ulang: {tree.name}</Text>
       <Text style={styles.body}>Foto baru disimpan sebagai scan terpisah dan otomatis terhubung ke pohon ini setelah tersimpan.</Text>
       <Text style={styles.body}>Saat mengambil foto, hanya foto terbaru ditampilkan sebagai acuan. Foto lain tetap tersedia di timeline.</Text>
-      <Pressable accessibilityRole="button" onPress={() => router.push(treeTimelineDestination(tree.id))} style={styles.actionTarget}><Text style={styles.action}>Lihat semua foto di timeline</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => router.navigate(treeTimelineDestination(tree.id))} style={styles.actionTarget}><Text style={styles.action}>Lihat semua foto di timeline</Text></Pressable>
       <Pressable accessibilityRole="button" onPress={() => setTakingPhoto(true)} style={styles.actionTarget}><Text style={styles.action}>Ambil atau pilih foto</Text></Pressable>
     </>}
   </View>;

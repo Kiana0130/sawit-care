@@ -5,6 +5,12 @@ import { calendarDays } from '@/lib/report-dates';
 const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const weekdays = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
+// Fixed cell size instead of percentage widths: percentages resolve against the
+// calendar's own width, and inside a horizontal ScrollView that width is not
+// settled yet, so every cell collapsed and the grid rendered as one column.
+const CELL = 44;
+const CALENDAR_WIDTH = CELL * 7 + 16;
+
 type Props = { label: string; value: string; onChange: (value: string) => void; disabled: boolean };
 
 export function DatePicker({ label, value, onChange, disabled }: Props) {
@@ -24,7 +30,7 @@ export function DatePicker({ label, value, onChange, disabled }: Props) {
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'belum dipilih'}`} accessibilityState={{ expanded: open, disabled }} disabled={disabled} onPress={() => setOpen(!open)} style={styles.field}>
       <Text>{value || 'Pilih tanggal'} ▾</Text>
     </Pressable>
-    {open && !disabled && <ScrollView horizontal><View style={styles.calendar}>
+    {open && !disabled && <ScrollView horizontal showsHorizontalScrollIndicator={false}><View style={styles.calendar}>
       <View style={styles.navigation}>
         <Pressable accessibilityRole="button" accessibilityLabel="Tahun sebelumnya" disabled={year <= 1} onPress={() => setYear(year - 1)} style={styles.control}><Text>«</Text></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Bulan sebelumnya" onPress={() => shiftMonth(-1)} style={styles.control}><Text>‹</Text></Pressable>
@@ -40,6 +46,16 @@ export function DatePicker({ label, value, onChange, disabled }: Props) {
 }
 
 const styles = StyleSheet.create({
-  label: { marginTop: 18, color: '#212121', fontWeight: '600' }, field: { marginTop: 8, borderWidth: 1, borderColor: '#aaa', backgroundColor: '#fff', borderRadius: 8, padding: 12, minHeight: 48 },
-  calendar: { minWidth: 354, marginTop: 8, padding: 8, backgroundColor: '#fff', borderWidth: 1, borderColor: '#aaa', borderRadius: 8 }, navigation: { flexDirection: 'row', alignItems: 'center' }, control: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' }, heading: { flex: 1, textAlign: 'center', fontWeight: '700' }, grid: { flexDirection: 'row', flexWrap: 'wrap' }, weekday: { width: '14.2857%', textAlign: 'center', fontWeight: '600' }, day: { width: '14.2857%', minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }, selected: { backgroundColor: '#1b5e20', borderRadius: 8 }, selectedText: { color: 'white', fontWeight: '700' }, close: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
+  label: { marginTop: 18, color: '#212121', fontWeight: '600' },
+  field: { marginTop: 8, borderWidth: 1, borderColor: '#aaa', backgroundColor: '#fff', borderRadius: 8, padding: 12, minHeight: 48 },
+  calendar: { width: CALENDAR_WIDTH, marginTop: 8, padding: 8, backgroundColor: '#fff', borderWidth: 1, borderColor: '#aaa', borderRadius: 8 },
+  navigation: { flexDirection: 'row', alignItems: 'center' },
+  control: { width: CELL, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
+  heading: { flex: 1, textAlign: 'center', fontWeight: '700' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  weekday: { width: CELL, textAlign: 'center', fontWeight: '600' },
+  day: { width: CELL, height: CELL, alignItems: 'center', justifyContent: 'center' },
+  selected: { backgroundColor: '#1b5e20', borderRadius: 8 },
+  selectedText: { color: 'white', fontWeight: '700' },
+  close: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
 });

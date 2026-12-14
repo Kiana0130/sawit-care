@@ -72,6 +72,11 @@ async function open(): Promise<SQLiteDatabase> {
     if (!columns.some(column => column.name === 'model1_version')) {
       await db.execAsync('ALTER TABLE local_scans ADD COLUMN model1_version TEXT');
     }
+    // Why the last sync attempt failed. Without it the UI could only say "Gagal",
+    // which made a server rejection and a dropped connection look identical.
+    if (!columns.some(column => column.name === 'sync_error')) {
+      await db.execAsync('ALTER TABLE local_scans ADD COLUMN sync_error TEXT');
+    }
     return db;
   })();
   return dbPromise;
@@ -125,7 +130,7 @@ export async function listScans(userId: string, limit = 100): Promise<LocalScan[
   const db = await open();
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT s.id, s.user_id, s.tree_id, s.condition_code, s.result_status, s.confidence, s.model1_version, s.model2_version,
-            s.scanned_at, s.metadata_sync_status, p.upload_status, p.local_uri, p.retention_policy
+            s.scanned_at, s.metadata_sync_status, s.sync_error, p.upload_status, p.local_uri, p.retention_policy
      FROM local_scans s LEFT JOIN local_scan_photos p ON p.scan_id = s.id
      WHERE s.user_id = ? ORDER BY s.scanned_at DESC LIMIT ?`,
     [userId, limit],
@@ -144,6 +149,7 @@ export async function listScans(userId: string, limit = 100): Promise<LocalScan[
     photoUploadStatus: isPhotoStatus(row.upload_status) ? row.upload_status : 'NOT_UPLOADED',
     photoLocalUri: row.local_uri === null ? null : String(row.local_uri),
     retentionPolicy: row.retention_policy === null ? null : String(row.retention_policy),
+    syncError: row.sync_error === null || row.sync_error === undefined ? null : String(row.sync_error),
   }));
 }
 
@@ -152,9 +158,12 @@ export async function getScan(userId: string, id: string): Promise<LocalScan | n
   return scans.find(scan => scan.id === id) ?? null;
 }
 
-export async function setMetadataStatus(id: string, status: MetadataSyncStatus): Promise<void> {
+export async function setMetadataStatus(id: string, status: MetadataSyncStatus, error?: string | null): Promise<void> {
   const db = await open();
-  await db.runAsync('UPDATE local_scans SET metadata_sync_status = ? WHERE id = ?', [status, id]);
+  await db.runAsync(
+    'UPDATE local_scans SET metadata_sync_status = ?, sync_error = ? WHERE id = ?',
+    [status, error ?? null, id],
+  );
 }
 
 export async function setPhotoStatus(id: string, status: PhotoUploadStatus, remotePath?: string | null): Promise<void> {

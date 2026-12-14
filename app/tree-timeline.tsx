@@ -45,7 +45,7 @@ function TimelinePhoto({ item, number, trend }: { item: ScanItem; number: number
     {photo ? <Image source={photo} style={styles.photo} accessibilityLabel="Foto scan" /> : <View style={styles.placeholder}>{failed ? <Text>Foto tidak tersedia</Text> : <ActivityIndicator />}</View>}
     <Text style={styles.date}>{new Date(item.scanned_at).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Makassar' })} WITA</Text>
     {trend ? <TrendBadge trend={trend} /> : null}
-    <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/scan-detail', params: { id: item.id } })} style={styles.actionTarget}><Text style={styles.link}>Lihat detail scan</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={() => router.navigate({ pathname: '/scan-detail', params: { id: item.id } })} style={styles.actionTarget}><Text style={styles.link}>Lihat detail scan</Text></Pressable>
   </View>;
 }
 
@@ -112,7 +112,7 @@ export default function TreeTimelineScreen() {
       <Pressable accessibilityRole="button" accessibilityState={{ selected: order === 'oldest' }} onPress={() => changeOrder('oldest')} style={[styles.orderButton, order === 'oldest' && styles.orderSelected]}><Text style={styles.orderText}>Terlama dahulu</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityState={{ selected: order === 'newest' }} onPress={() => changeOrder('newest')} style={[styles.orderButton, order === 'newest' && styles.orderSelected]}><Text style={styles.orderText}>Terbaru dahulu</Text></Pressable>
     </View>
-    {id && <Pressable accessibilityRole="button" onPress={() => router.push(rescanDestination(id))} style={styles.actionTarget}><Text style={styles.link}>Foto ulang pohon</Text></Pressable>}
+    {id && <Pressable accessibilityRole="button" onPress={() => router.navigate(rescanDestination(id))} style={styles.actionTarget}><Text style={styles.link}>Foto ulang pohon</Text></Pressable>}
     {result && result.total === 1 && <Text style={styles.intro}>Belum ada progress. Foto ulang pohon untuk memantau perkembangannya.</Text>}
     {result && <Text style={styles.intro}>Menampilkan {result.items.length} dari {result.total} foto.</Text>}
     {result?.items.map((item, index) => <TimelinePhoto key={item.id} item={item} number={index + 1} trend={trends[item.id]} />)}

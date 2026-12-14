@@ -58,3 +58,9 @@ backend/.env.*
 !backend/.env.example
 backend/uploads/
 backend/*.pyc
+
+# Generated evaluation output: the Markdown report is kept, the per-image
+# JSON (hundreds of KB with absolute paths) is not.
+reports/*/hasil.json
+# The evaluation harness lives outside backend/, so it needs its own entry.
+tools/__pycache__/

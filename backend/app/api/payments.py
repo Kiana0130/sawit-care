@@ -288,6 +288,44 @@ async def recover_payment(payload: CreatePayment, user: User = Depends(get_curre
     return await serialize(db, await reconcile(payment.order_id, db, user.id, allow_unstarted=True))
 
 
+@router.post("/{order_id}/cancel")
+async def cancel_payment(order_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Write off a checkout the user will never finish.
+
+    Without this a single abandoned Snap page blocks every later purchase: the
+    user is told to resume a transaction they no longer want, for a plan they no
+    longer want. The provider is asked first, so a payment that actually settled
+    is granted instead of being discarded.
+    """
+    payment = await db.scalar(select(Payment).where(Payment.order_id == order_id, Payment.user_id == user.id))
+    if payment is None:
+        raise HTTPException(404, "RESOURCE_NOT_FOUND")
+    # Serialize against a webhook or a concurrent checkout for the same user.
+    await db.execute(update(User).where(User.id == user.id).values(id=User.id, updated_at=User.updated_at))
+    payment = await db.scalar(select(Payment).where(Payment.order_id == order_id).execution_options(populate_existing=True))
+    if payment is None:
+        raise HTTPException(404, "RESOURCE_NOT_FOUND")
+    granted = await db.scalar(select(Subscription.id).where(Subscription.payment_id == payment.id))
+    if granted is not None or payment.transaction_status in {"settlement", "capture"}:
+        raise HTTPException(409, "PAYMENT_ALREADY_PAID")
+    if payment.transaction_status == "review_required":
+        raise HTTPException(409, "PAYMENT_TERMINAL_REVIEW_REQUIRED")
+    if payment.transaction_status not in {"created", "checkout_uncertain", "pending"}:
+        # Already terminal (expired, denied, cancelled): nothing to write off.
+        return await serialize(db, payment)
+    if payment.transaction_status != "created":
+        # A checkout was sent to the provider, so it may have settled after all.
+        payment = await reconcile(payment.order_id, db, user.id, allow_unstarted=True)
+        granted = await db.scalar(select(Subscription.id).where(Subscription.payment_id == payment.id))
+        if granted is not None or payment.transaction_status in {"settlement", "capture", "review_required"}:
+            raise HTTPException(409, "PAYMENT_ALREADY_PAID")
+        if payment.transaction_status not in {"checkout_uncertain", "pending"}:
+            return await serialize(db, payment)
+    payment.transaction_status = "cancel"
+    await db.commit()
+    return await serialize(db, payment)
+
+
 @router.get("/{order_id}")
 async def payment_status(order_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     return await serialize(db, await reconcile(order_id, db, user.id, allow_unstarted=True))

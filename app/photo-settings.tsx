@@ -55,8 +55,12 @@ export default function PhotoSettingsScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>Penyimpanan Foto</Text>
-      <Text style={styles.body}>Pilih apa yang terjadi pada foto di perangkat setelah hasil scan berhasil disinkronkan ke server. Penghapusan foto lokal tidak menghapus foto di server.</Text>
+      <Text style={styles.heading}>Foto di Perangkat</Text>
+      <Text style={styles.body}>Atur apakah foto scan tetap disimpan di HP setelah berhasil dikirim ke server.</Text>
+      <View style={styles.help}>
+        <Text style={styles.helpTitle}>Kapan ini berguna?</Text>
+        <Text style={styles.helpText}>Saat penyimpanan HP mulai penuh. Foto asli tetap ada di server dan bisa dibuka lagi dari Riwayat, jadi menghapus salinan di HP tidak membuat hasil scan hilang.</Text>
+      </View>
 
       {loading && userId ? (
         <ActivityIndicator color={PRIMARY} size="large" style={styles.loader} />
@@ -104,6 +108,9 @@ const styles = StyleSheet.create({
   content: { padding: 20, gap: 12 },
   heading: { fontSize: 22, fontWeight: '800', color: '#212121' },
   body: { fontSize: 14, color: '#616161', lineHeight: 20 },
+  help: { backgroundColor: '#E8F5E9', borderRadius: 12, padding: 14, gap: 4 },
+  helpTitle: { fontSize: 14, fontWeight: '800', color: PRIMARY },
+  helpText: { fontSize: 13, color: '#4E6B50', lineHeight: 19 },
   loader: { marginVertical: 24 },
   option: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 48, backgroundColor: '#FFF', borderRadius: 12, borderWidth: 1, borderColor: '#E0E0E0', padding: 14 },
   optionChecked: { borderColor: PRIMARY },

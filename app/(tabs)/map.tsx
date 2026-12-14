@@ -1,13 +1,14 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ApiError, getApiErrorMessage, request } from '@/lib/api';
 import { showConfirm, showMessage, showPermissionDenied } from '@/lib/feedback';
 import { readCache } from '@/lib/offline-storage';
 import { cacheTimeWita, type CacheResult } from '@/lib/offline-cache';
 import type { TreeDetail } from '@/lib/tree-detail';
 import { createTreeManager, type TreePage } from '@/lib/tree-management';
+import { useKeyboardScroll } from '@/lib/use-keyboard-scroll';
 import { loadMapTrees } from '@/lib/tree-map';
 import { treeTimelineDestination } from '@/lib/tree-timeline';
 import TreeMap from '@/components/tree-map';
@@ -26,6 +27,7 @@ export default function MapScreen() {
 }
 
 function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
+  const { ref: scrollRef, scrollToInput } = useKeyboardScroll();
   const [accessDenied, setAccessDenied] = useState(false);
   const [data, setData] = useState<TreePage>(emptyPage);
   const [pageCache, setPageCache] = useState<CacheResult<TreePage> | null>(null);
@@ -117,7 +119,11 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
   }
 
   if (accessDenied) return <View style={styles.center}><Text style={styles.body}>Akses pohon tidak tersedia. Periksa sesi dan paket PRO Anda.</Text></View>;
-  return <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+  // iOS needs explicit padding; Android already resizes the window for the
+  // keyboard, so padding there double-shifted the form. Scrolling on focus is
+  // what actually keeps the "Nama pohon" field visible on Android.
+  return <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  <ScrollView ref={scrollRef} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
     <Text style={styles.title}>Kelola Pohon</Text>
     <Text style={styles.body}>Pohon yang ditandai dari riwayat scan ditampilkan di sini.</Text>
     <Text style={styles.heading}>Peta pohon</Text>
@@ -127,16 +133,16 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
       <Text style={styles.body}>Pohon dipilih</Text>
       <Text style={styles.heading}>{selectedTree.name}</Text>
       <Text style={styles.body}>{selectedTree.latitude}, {selectedTree.longitude}</Text>
-      <Pressable accessibilityRole="button" style={styles.actionTarget} accessibilityLabel={`Lihat progress pohon ${selectedTree.name}`} onPress={() => router.push(treeTimelineDestination(selectedTree.id))}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
+      <Pressable accessibilityRole="button" style={styles.actionTarget} accessibilityLabel={`Lihat progress pohon ${selectedTree.name}`} onPress={() => router.navigate(treeTimelineDestination(selectedTree.id))}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
     </View>}
     {pageCache?.source === 'cache' && <Text style={styles.body}>Daftar tersimpan {cacheTimeWita(pageCache.cachedAt)}; mungkin tidak terbaru. Hanya baca.</Text>}
     {loading ? <ActivityIndicator color="#1B5E20" /> : error ? <View><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => load(requestedPage.current)}><Text style={styles.link}>Coba lagi</Text></Pressable></View> : <>
       {data.items.length === 0 && <Text style={styles.body}>Belum ada pohon yang ditandai.</Text>}
       {data.items.map(tree => <View key={tree.id} style={styles.card}>
         <Text style={styles.heading}>{tree.name}</Text><Text style={styles.body}>{tree.latitude}, {tree.longitude}</Text>
-        <Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => router.push(treeTimelineDestination(tree.id))}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
+        <Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => router.navigate(treeTimelineDestination(tree.id))}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
         {!readOnly && (edit?.id === tree.id ? <View>
-          <Text style={styles.label}>Nama pohon</Text><TextInput accessibilityLabel="Nama pohon" value={name} onChangeText={value => { setName(value); if (nameError) setNameError(''); }} maxLength={100} style={[styles.input, !!nameError && styles.inputError]} />
+          <Text style={styles.label}>Nama pohon</Text><TextInput accessibilityLabel="Nama pohon" value={name} onChangeText={value => { setName(value); if (nameError) setNameError(''); }} onFocus={scrollToInput} maxLength={100} style={[styles.input, !!nameError && styles.inputError]} />
           {!!nameError && <Text accessibilityRole="alert" style={styles.inputErrorText}>{nameError}</Text>}
           <Text style={styles.label}>Latitude</Text><TextInput accessibilityLabel="Latitude" value={latitude} onChangeText={setLatitude} keyboardType="numbers-and-punctuation" style={styles.input} />
           <Text style={styles.label}>Longitude</Text><TextInput accessibilityLabel="Longitude" value={longitude} onChangeText={setLongitude} keyboardType="numbers-and-punctuation" style={styles.input} />
@@ -149,12 +155,14 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
       </View>)}
       <View style={styles.row}>{data.page > 1 && <Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => load(data.page - 1)}><Text style={styles.link}>Sebelumnya</Text></Pressable>}{data.has_more && <Pressable accessibilityRole="button" style={styles.actionTarget} onPress={() => load(data.page + 1)}><Text style={styles.link}>Berikutnya</Text></Pressable>}</View>
     </>}
-  </ScrollView>;
+  </ScrollView>
+  </KeyboardAvoidingView>;
 }
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: '#F5F5F5' },
   container: { flexGrow: 1, padding: 24, paddingTop: 60, gap: 16, backgroundColor: '#F5F5F5' },
+  flex: { flex: 1, backgroundColor: '#F5F5F5' },
   title: { color: '#212121', fontSize: 24, fontWeight: '800' },
   heading: { color: '#212121', fontSize: 18, fontWeight: '700' },
   body: { color: '#616161', fontSize: 14, marginVertical: 6 },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Location from 'expo-location';
 import { randomUUID } from 'expo-crypto';
 import * as attemptStorage from '@/lib/payment-attempt-storage';
@@ -14,6 +14,7 @@ import { treeTimelineDestination } from '@/lib/tree-timeline';
 import { useAuth } from '@/providers/auth-provider';
 import { readCache } from '@/lib/offline-storage';
 import { cacheTimeWita } from '@/lib/offline-cache';
+import { useKeyboardScroll } from '@/lib/use-keyboard-scroll';
 import { visibleCachedScan } from '@/lib/offline-history-window';
 import { SymbolView } from 'expo-symbols';
 
@@ -40,6 +41,7 @@ export default function ScanDetailScreen() {
   const [, setClockTick] = useState(0);
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState('');
+  const { ref: scrollRef, scrollToInput } = useKeyboardScroll();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [notice, setNotice] = useState('');
@@ -178,7 +180,11 @@ export default function ScanDetailScreen() {
     <Text style={styles.body}>{item.tree_id ? 'Scan terhubung ke pohon; detail lokasi tidak tersedia offline.' : 'Scan belum terhubung ke pohon.'}</Text>
   </ScrollView>;
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    // iOS needs explicit padding because it does not resize the window; Android
+    // already resizes (softwareKeyboardLayoutMode=resize), so adding padding
+    // there double-shifted the form. The scroll-on-focus below covers Android.
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScrollView ref={scrollRef} contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       {photo ? <Image source={photo} style={styles.photo} resizeMode="cover" /> : <View style={styles.photoPlaceholder}><SymbolView name={{ ios: 'leaf', android: 'eco', web: 'eco' }} tintColor="#9E9E9E" size={50} /><Text style={styles.text}>Foto tidak tersedia</Text></View>}
       <View style={styles.pending}><SymbolView name={{ ios: 'leaf', android: 'eco', web: 'eco' }} tintColor={PRIMARY} size={24} /><Text style={styles.pendingTitle}>{resultLabel(item)}</Text></View>
       {item.disease ? <Text style={styles.body}>{`Kategori: ${item.category ?? 'tidak diketahui'}. Keyakinan model ${item.confidence?.toFixed(1) ?? '—'}%.`}</Text> : <Text style={styles.body}>Tingkat keyakinan model di bawah 75% atau model tidak tersedia, sehingga hasil belum dapat dipastikan. Ambil foto ulang dengan pencahayaan lebih baik atau konsultasikan dengan tenaga ahli.</Text>}
@@ -193,7 +199,7 @@ export default function ScanDetailScreen() {
           <Text style={styles.locationText}>Lintang: {tree.latitude}</Text>
           <Text style={styles.locationText}>Bujur: {tree.longitude}</Text>
           <Text style={styles.meta}>Koordinat tersimpan dari lokasi perangkat saat penandaan; ketepatan GPS dapat berbeda.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Lihat progress pohon ${tree.name}`} onPress={() => router.push(treeTimelineDestination(tree.id))} style={styles.actionTarget}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Lihat progress pohon ${tree.name}`} onPress={() => router.navigate(treeTimelineDestination(tree.id))} style={styles.actionTarget}><Text style={styles.link}>Lihat progress pohon</Text></Pressable>
         </View> : null}
         {treeError ? <><Text accessibilityRole="alert" style={styles.body}>{treeError}</Text><Pressable accessibilityRole="button" onPress={() => setTreeRetry(value => value + 1)} style={styles.retry}><Text style={styles.link}>Coba lagi</Text></Pressable></> : null}
       </> : user?.plan !== 'pro' ? <><Text style={styles.body}>Penandaan lokasi tersedia untuk PRO.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/payments')} style={styles.actionTarget}><Text style={styles.link}>Lihat paket PRO</Text></Pressable></> : <>
@@ -204,16 +210,18 @@ export default function ScanDetailScreen() {
         {moreTrees ? <Pressable accessibilityRole="button" disabled={listBusy || busy} onPress={() => { void loadTrees(); }} style={styles.retry}><Text style={styles.link}>{listBusy ? 'Memuat...' : treePage ? 'Muat pohon lainnya' : 'Pilih pohon yang ada'}</Text></Pressable> : !trees.length ? <Text style={styles.body}>Belum ada pohon tersimpan.</Text> : null}
         {selectedTree ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void attach(); }} style={[styles.button, busy && styles.disabled]}><Text style={styles.buttonText}>{busy ? 'Menghubungkan...' : 'Hubungkan ke pohon terpilih'}</Text></Pressable> : null}
         <Text style={styles.body}>Berdiri di dekat pohon. Lokasi perangkat akan digunakan hanya saat Anda menekan tombol.</Text>
-        <TextInput accessibilityLabel="Nama pohon" placeholder="Nama pohon" value={name} onChangeText={value => { setName(value); if (nameError) setNameError(''); }} maxLength={100} editable={!busy && !marker.pendingTreeId()} style={[styles.input, !!nameError && styles.inputError]} />
+        <TextInput accessibilityLabel="Nama pohon" placeholder="Nama pohon" value={name} onChangeText={value => { setName(value); if (nameError) setNameError(''); }} onFocus={scrollToInput} maxLength={100} editable={!busy && !marker.pendingTreeId()} style={[styles.input, !!nameError && styles.inputError]} />
         {!!nameError && <Text accessibilityRole="alert" style={styles.inputErrorText}>{nameError}</Text>}
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => { void mark(); }} style={[styles.button, busy && styles.disabled]}><Text style={styles.buttonText}>{busy ? 'Menyimpan...' : marker.pendingTreeId() ? 'Coba lagi' : 'Tandai lokasi pohon'}</Text></Pressable>
       </>}
       {!!notice && <Text accessibilityLiveRegion="polite" style={styles.body}>{notice}</Text>}
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({ actionTarget: { minWidth: 48, minHeight: 48, justifyContent: 'center' },
+  flex: { flex: 1, backgroundColor: '#F5F5F5' },
   screen: { flexGrow: 1, backgroundColor: '#F5F5F5', padding: 20, paddingTop: 32 },
   locationCard: { marginTop: 12, padding: 16, borderRadius: 12, backgroundColor: '#FFFFFF' }, locationName: { color: '#173D27', fontWeight: '800', fontSize: 17 }, locationText: { color: '#424242', marginTop: 8 }, retry: { minHeight: 48, justifyContent: 'center' },
   input: { borderWidth: 1, borderColor: '#BDBDBD', borderRadius: 8, padding: 12, marginTop: 12, backgroundColor: '#fff' },

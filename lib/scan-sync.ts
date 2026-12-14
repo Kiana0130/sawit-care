@@ -42,7 +42,7 @@ async function deleteLocalPhoto(scan: LocalScan): Promise<void> {
  * Push one local scan. Returns the stored scan when the server confirmed it.
  */
 export async function syncScan(scan: LocalScan, generation = getSessionGeneration()): Promise<ScanItem | null> {
-  await setMetadataStatus(scan.id, 'SYNCING');
+  await setMetadataStatus(scan.id, 'SYNCING', null);
   await setPhotoStatus(scan.id, scan.photoLocalUri ? 'UPLOADING' : 'NOT_APPLICABLE');
   try {
     const item = await submitScan(
@@ -54,13 +54,16 @@ export async function syncScan(scan: LocalScan, generation = getSessionGeneratio
         ? { conditionCode: scan.conditionCode, confidence: scan.confidence, model2Version: scan.model2Version ?? 'unknown', model1Version: scan.model1Version ?? 'unknown' }
         : undefined,
     );
-    await setMetadataStatus(scan.id, 'SYNCED');
+    await setMetadataStatus(scan.id, 'SYNCED', null);
     await setPhotoStatus(scan.id, scan.photoLocalUri ? 'UPLOADED' : 'NOT_APPLICABLE');
     await dequeue(scan.id);
     if (mayDeleteLocalPhoto('UPLOADED', scan.retentionPolicy)) await deleteLocalPhoto(scan);
     return item;
   } catch (error) {
-    await setMetadataStatus(scan.id, 'FAILED');
+    // Record the real reason. A generic "Gagal" hid whether the server rejected
+    // the photo, the session expired, or the connection dropped.
+    const reason = describeSyncFailure(error);
+    await setMetadataStatus(scan.id, 'FAILED', reason);
     await setPhotoStatus(scan.id, scan.photoLocalUri ? 'FAILED' : 'NOT_APPLICABLE');
     if (isTerminal(error)) {
       // Stop retrying a request the server will always reject.
@@ -70,6 +73,16 @@ export async function syncScan(scan: LocalScan, generation = getSessionGeneratio
     }
     return null;
   }
+}
+
+/** Short, user-readable explanation of a failed upload. */
+function describeSyncFailure(error: unknown): string {
+  if (error instanceof ScanApiError) {
+    const status = error.status ? `HTTP ${error.status}` : 'jaringan';
+    return `${error.code} (${status}): ${error.message}`.slice(0, 300);
+  }
+  if (error instanceof Error) return error.message.slice(0, 300);
+  return 'Kesalahan tidak dikenal';
 }
 
 /** Sync every queued scan for one account. Safe to call repeatedly and on reconnect. */

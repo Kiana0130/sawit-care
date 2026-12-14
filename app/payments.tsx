@@ -123,6 +123,17 @@ export default function UpgradeScreen() {
     setNotice('Status dan profil diperbarui dari server.');
   });
 
+  const cancelPayment = (payment: Payment) => void run(async () => {
+    if (!user) return;
+    const updated = await api.cancel(payment.order_id);
+    setItems(current => current.map(item => item.order_id === updated.order_id ? updated : item));
+    await attempts.clear(user.id, payment.client_id).catch(() => {});
+    try { await refreshProfile(); } catch { /* profile refresh is best effort */ }
+    setNotice(updated.status === 'cancel'
+      ? 'Transaksi dibatalkan. Sekarang Anda bisa memilih paket lain.'
+      : `Status transaksi: ${paymentStatusLabel(updated.status)}.`);
+  });
+
   const activePlan = plans.find(plan => plan.plan_code === selected);
 
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -170,17 +181,27 @@ export default function UpgradeScreen() {
       <Text style={styles.benefitNote}>Sekali bayar, tanpa perpanjangan otomatis.</Text>
     </View>
 
+    {resumable ? <View style={styles.pendingCard}>
+      <Text style={styles.pendingTitle}>Pembayaran belum selesai</Text>
+      <Text style={styles.pendingText}>{`${resumable.plan_name ?? 'Paket PRO'} · ${paymentAmountLabel(resumable.amount)}. Selesaikan pembayaran ini, atau batalkan kalau ingin memilih paket lain.`}</Text>
+      <View style={styles.pendingActions}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => open(resumable)} style={[styles.pendingButton, styles.pendingPrimary]}><Text style={styles.pendingPrimaryText}>Lanjutkan</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => cancelPayment(resumable)} style={[styles.pendingButton, styles.pendingGhost]}><Text style={styles.pendingGhostText}>Batalkan</Text></Pressable>
+      </View>
+    </View> : null}
+
     <Pressable
       accessibilityRole="button"
-      disabled={busy || !loaded || (!resumable && (hasUncertainCheckout || !activePlan))}
-      onPress={() => resumable ? open(resumable) : create()}
-      style={[styles.payButton, (busy || !loaded || (!resumable && (hasUncertainCheckout || !activePlan))) && styles.disabled]}
+      disabled={busy || !loaded || !activePlan || hasUncertainCheckout}
+      onPress={() => create()}
+      style={[styles.payButton, (busy || !loaded || !activePlan || hasUncertainCheckout) && styles.disabled]}
     >
-      <Text style={styles.payButtonText}>
-        {resumable ? 'Lanjutkan pembayaran' : activePlan ? `Bayar ${planPriceLabel(activePlan)}` : 'Pilih paket'}
-      </Text>
+      <Text style={styles.payButtonText}>{hasUncertainCheckout ? 'Selesaikan pembayaran di atas dulu' : activePlan ? `Bayar ${planPriceLabel(activePlan)}` : 'Pilih paket'}</Text>
     </Pressable>
-    {hasUncertainCheckout && !resumable ? <Text style={styles.warning}>Ada transaksi yang statusnya belum pasti. Periksa statusnya di riwayat pembelian sebelum membayar lagi.</Text> : null}
+    {hasUncertainCheckout && !resumable ? <View style={styles.warningBox}>
+      <Text style={styles.warning}>Ada transaksi yang statusnya belum pasti, jadi pembayaran baru belum bisa dibuat.</Text>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { const stuck = items.find(item => ['checkout_uncertain', 'created', 'pending'].includes(item.status)); if (stuck) cancelPayment(stuck); }} style={styles.action}><Text style={styles.link}>Batalkan transaksi yang macet</Text></Pressable>
+    </View> : null}
 
     {busy ? <ActivityIndicator color="#206B38" style={styles.loading} /> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -203,10 +224,11 @@ export default function UpgradeScreen() {
       <Text style={styles.caption}>Jumlah</Text><Text style={styles.text}>{paymentAmountLabel(item.amount)}</Text>
       <Text style={styles.caption}>ID transaksi</Text><Text selectable style={styles.order}>{item.order_id}</Text>
       <Text style={styles.text}>{paymentGrantLabel(item)}</Text>
-      {item.status === 'checkout_uncertain' ? <Text style={styles.error}>Jangan buat pembayaran baru. Hubungi operator dengan ID transaksi di atas.</Text> : null}
+      {item.status === 'checkout_uncertain' ? <Text style={styles.error}>Pembuatan pembayaran belum pasti. Batalkan transaksi ini sebelum membayar lagi.</Text> : null}
       {item.redirect_url && ['created', 'pending'].includes(item.status) ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => open(item)} style={styles.action}><Text style={styles.link}>Lanjutkan pembayaran</Text></Pressable> : null}
       {!item.redirect_url && item.status === 'created' ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => create(item.client_id)} style={styles.action}><Text style={styles.link}>Selesaikan pembuatan pembayaran</Text></Pressable> : null}
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => check(item)} style={styles.action}><Text style={styles.link}>Periksa status</Text></Pressable>
+      {['created', 'pending', 'checkout_uncertain'].includes(item.status) ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => cancelPayment(item)} style={styles.action}><Text style={styles.cancelLink}>Batalkan transaksi</Text></Pressable> : null}
     </View>)}
     <Pressable accessibilityRole="button" disabled={busy} onPress={recover} style={styles.recover}><Text style={styles.link}>Pulihkan transaksi tersimpan</Text></Pressable>
   </ScrollView>;
@@ -244,6 +266,16 @@ const styles = StyleSheet.create({
   payButtonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 16 },
   disabled: { opacity: 0.5 },
   warning: { color: '#8A5A00', backgroundColor: '#FFF7E4', borderRadius: 10, padding: 12, marginTop: 12, lineHeight: 20 },
+  warningBox: { backgroundColor: '#FFF7E4', borderRadius: 10, marginTop: 12, paddingHorizontal: 12 },
+  pendingCard: { marginTop: 18, backgroundColor: '#FFF7E4', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#F0DBA8' },
+  pendingTitle: { color: '#8A5A00', fontWeight: '800' },
+  pendingText: { color: '#6B4A10', marginTop: 6, lineHeight: 20 },
+  pendingActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  pendingButton: { flex: 1, minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  pendingPrimary: { backgroundColor: '#206B38' },
+  pendingPrimaryText: { color: '#FFFFFF', fontWeight: '800' },
+  pendingGhost: { borderWidth: 1, borderColor: '#C9A96A', backgroundColor: '#FFFFFF' },
+  pendingGhostText: { color: '#8A5A00', fontWeight: '800' },
   loading: { marginTop: 16 },
   heading: { flexDirection: 'row', alignItems: 'center', marginTop: 30, marginBottom: 12 },
   headingText: { flex: 1 },
@@ -260,6 +292,7 @@ const styles = StyleSheet.create({
   action: { minHeight: 48, justifyContent: 'center', borderTopWidth: 1, borderTopColor: '#EDF2ED', marginTop: 8 },
   recover: { minHeight: 48, justifyContent: 'center', alignItems: 'center', marginTop: 12 },
   link: { color: '#206B38', fontWeight: '700' },
+  cancelLink: { color: '#B3261E', fontWeight: '700' },
   error: { color: '#B3261E', marginTop: 10, lineHeight: 20 },
   notice: { color: '#17652F', marginTop: 10, lineHeight: 20 },
 });

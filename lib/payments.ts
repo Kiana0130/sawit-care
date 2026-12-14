@@ -52,6 +52,7 @@ export function createPaymentClient(request: Request) {
     recover: (clientId: string) => request<Payment>('/payments/recover', { method: 'POST', body: JSON.stringify({ client_id: clientId }) }),
     history: () => request<{ items: Payment[] }>('/payments'),
     status: (orderId: string) => request<Payment>(`/payments/${encodeURIComponent(orderId)}`),
+    cancel: (orderId: string) => request<Payment>(`/payments/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' }),
   };
 }
 
@@ -114,6 +115,17 @@ export function createAttemptManager(storage: AttemptStorage, randomId: () => st
         return result;
       });
     },
+    /**
+     * Forget a stored attempt. Needed after the user writes off a checkout:
+     * otherwise the next purchase keeps reusing the abandoned client_id.
+     */
+    async clear(userId: string, clientId?: string): Promise<void> {
+      await withAttemptLock(userId, async key => {
+        const existing = await storage.get(key);
+        if (!existing || (clientId && existing !== clientId)) return;
+        await storage.remove(key);
+      });
+    },
   };
 }
 
@@ -138,7 +150,8 @@ export function paymentErrorMessage(code?: string): string {
   const messages: Record<string, string> = {
     PAYMENT_SERVICE_UNAVAILABLE: 'Layanan pembayaran belum tersedia. Silakan coba lagi.',
     PAYMENT_CHECKOUT_UNCERTAIN: 'Pembuatan pembayaran belum pasti. Jangan buat pembayaran baru; muat ulang riwayat dan hubungi operator dengan ID order untuk pemeriksaan manual.',
-    PAYMENT_CHECKOUT_UNRESOLVED: 'Masih ada transaksi yang belum selesai. Muat ulang riwayat dan periksa statusnya.',
+    PAYMENT_CHECKOUT_UNRESOLVED: 'Masih ada transaksi yang belum selesai. Batalkan transaksi itu di riwayat pembelian, lalu pilih paket lagi.',
+    PAYMENT_ALREADY_PAID: 'Transaksi ini ternyata sudah dibayar. Muat ulang riwayat; paket akan aktif setelah status dikonfirmasi.',
     PAYMENT_LEGACY_GRANT_REVIEW_REQUIRED: 'Transaksi lama memerlukan pemeriksaan manual oleh operator. Status akses belum dapat diperbarui.',
     PAYMENT_TERMINAL_REVIEW_REQUIRED: 'Status pembayaran bertentangan dan perlu diperiksa operator. Jangan buat pembayaran baru; hubungi operator dengan ID order.',
     PAYMENT_STATUS_INVALID: 'Status pembayaran belum dapat diverifikasi. Silakan coba lagi.',

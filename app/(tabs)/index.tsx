@@ -12,11 +12,12 @@ type Summary = Awaited<ReturnType<typeof getDashboardSummary>>;
 const PRIMARY = '#1B5E20';
 
 export default function HomeScreen() {
-  const { user, offline } = useAuth();
-  return user ? <Dashboard key={user.id} userId={user.id} offline={offline} /> : null;
+  const { user, offline, refreshProfile } = useAuth();
+  if (!user) return null;
+  return <Dashboard key={user.id} userId={user.id} plan={user.plan} offline={offline} refreshProfile={refreshProfile} />;
 }
 
-function Dashboard({ userId, offline }: { userId: string; offline: boolean }) {
+function Dashboard({ userId, plan, offline, refreshProfile }: { userId: string; plan: string; offline: boolean; refreshProfile: () => Promise<void> }) {
   const [quota, setQuota] = useState<ScanQuota | null>(null);
   const [summary, setSummary] = useState<CacheResult<Summary> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +27,10 @@ function Dashboard({ userId, offline }: { userId: string; offline: boolean }) {
     let active = true;
     setLoading(true);
     setQuota(null); setSummary(null); setError(null);
+    // Re-read the account on every visit: a PRO grant made by an operator, or a
+    // payment that settled while the app was in the background, must appear
+    // without forcing the user to sign out and back in.
+    if (!offline) void refreshProfile().catch(() => {});
     if (!offline) getScanQuota().then(nextQuota => { if (active) setQuota(nextQuota); })
       .catch(() => { if (active) setQuota(null); });
     const summaryRequest = offline ? readCache.read<Summary>(userId, 'dashboard').then(result => { if (!result) throw new Error('Cache unavailable'); return result; }) : readCache.load(userId, 'dashboard', async () => {
@@ -40,7 +45,7 @@ function Dashboard({ userId, offline }: { userId: string; offline: boolean }) {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [userId, offline]));
+  }, [userId, offline, refreshProfile]));
 
   const remaining = quota?.remaining;
   const limit = quota?.limit;
@@ -51,7 +56,17 @@ function Dashboard({ userId, offline }: { userId: string; offline: boolean }) {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.screenContent}>
 
-      <View style={styles.header}><View><Text style={styles.greeting}>Halo, Petani!</Text><Text style={styles.subtitle}>Rawat kebun sawit lebih mudah.</Text></View><Text style={styles.badge}>{quota ? (quota.plan === 'pro' ? 'Paket PRO' : 'Paket Gratis') : 'Paket tidak diketahui'}</Text></View>
+      <View style={styles.header}><View><Text style={styles.greeting}>Halo, Petani!</Text><Text style={styles.subtitle}>Rawat kebun sawit lebih mudah.</Text></View><Pressable accessibilityRole="button" accessibilityLabel={plan === 'pro' ? 'Paket PRO, buka halaman perpanjangan' : 'Paket Gratis, buka halaman upgrade'} onPress={() => router.push('/payments')} style={styles.badgeButton}><Text style={styles.badge}>{plan === 'pro' ? 'Paket PRO' : 'Paket Gratis · Upgrade'}</Text></Pressable></View>
+      {plan !== 'pro' && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Upgrade ke PRO" onPress={() => router.push('/payments')} style={styles.upgradeCard}>
+          <View style={styles.upgradeIcon}><SymbolView name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} tintColor="#FFFFFF" size={20} /></View>
+          <View style={styles.upgradeBody}>
+            <Text style={styles.upgradeTitle}>Buka semua fitur dengan PRO</Text>
+            <Text style={styles.upgradeText}>Scan tanpa batas, tandai pohon, dan ekspor laporan PDF. Mulai Rp25.000/bulan.</Text>
+          </View>
+          <Text style={styles.upgradeChevron}>›</Text>
+        </Pressable>
+      )}
       <View style={styles.quotaCard}>
         <View style={styles.row}><Text style={styles.cardTitle}>Sisa Kuota Scan Hari Ini</Text>{loading ? <ActivityIndicator color={PRIMARY} /> : <Text style={styles.quota}>{!quota ? '—' : limit === null ? '∞' : `${remaining ?? '—'}/${limit}`}</Text>}</View>
         {limit !== null && <View style={styles.progressBackground}><View style={[styles.progress, { width: progress }]} /></View>}
@@ -95,6 +110,13 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F5F5F5' }, screenContent: { padding: 20, paddingTop: 58, paddingBottom: 32 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }, greeting: { color: '#1B1B1B', fontSize: 26, fontWeight: '800' }, subtitle: { color: '#757575', fontSize: 14, marginTop: 5 },
   badge: { color: PRIMARY, backgroundColor: '#E8F5E9', borderRadius: 16, fontSize: 12, fontWeight: '700', paddingHorizontal: 11, paddingVertical: 8 },
+  badgeButton: { borderRadius: 16 },
+  upgradeCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: PRIMARY, borderRadius: 16, padding: 16, marginBottom: 16 },
+  upgradeIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  upgradeBody: { flex: 1 },
+  upgradeTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  upgradeText: { color: '#D7EBD8', fontSize: 12, lineHeight: 17, marginTop: 3 },
+  upgradeChevron: { color: '#FFFFFF', fontSize: 26, fontWeight: '300', marginLeft: 2 },
   quotaCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18, marginBottom: 26, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 }, row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, cardTitle: { color: '#424242', fontSize: 15, fontWeight: '700' }, quota: { color: PRIMARY, fontSize: 18, fontWeight: '800' },
   progressBackground: { height: 9, backgroundColor: '#E0E0E0', borderRadius: 8, marginTop: 14, overflow: 'hidden' }, progress: { height: '100%', backgroundColor: PRIMARY, borderRadius: 8 }, helper: { color: '#757575', fontSize: 12, marginTop: 10 },
   sectionTitle: { color: '#212121', fontSize: 18, fontWeight: '800', marginBottom: 4 }, summaryPeriod: { color: '#757575', fontSize: 13, marginBottom: 12 }, statsRow: { flexDirection: 'row', gap: 12, marginBottom: 20 }, statCard: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16 }, statValue: { color: '#212121', fontSize: 28, fontWeight: '800', marginTop: 4 }, statLabel: { color: '#757575', fontSize: 13, marginTop: 2 },

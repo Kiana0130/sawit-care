@@ -37,6 +37,8 @@ export type LocalScan = {
   photoUploadStatus: PhotoUploadStatus;
   photoLocalUri: string | null;
   retentionPolicy: string | null;
+  /** Why the last sync attempt failed, for display and diagnosis. */
+  syncError?: string | null;
 };
 
 export type LocalScanUsage = { userId: string; usageDate: string; scanCount: number };

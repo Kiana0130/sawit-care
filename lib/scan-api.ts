@@ -126,7 +126,12 @@ export async function submitScan(uri: string, clientId = randomUUID(), beforeUpl
             },
             signal: controller.signal,
           }).catch((error: unknown) => {
-            if (generation === getSessionGeneration()) setServerAuthorized(false);
+            // Do NOT clear server authorization here. A single failed upload used
+            // to set the global flag to false, and assertServerAuthorized() then
+            // rejected every later attempt instantly, so one transient network
+            // hiccup made the sync queue permanently stuck until a re-login.
+            // Connectivity is owned by the offline monitor; only an auth failure
+            // may revoke authorization.
             if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
               throw new ApiError(0, 'REQUEST_TIMEOUT', 'Server terlalu lama merespons. Periksa koneksi jaringan.');
             }

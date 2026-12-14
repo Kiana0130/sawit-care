@@ -1,0 +1,463 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for sawit-care/app/(tabs)/index.tsx</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../../../prettify.css" />
+    <link rel="stylesheet" href="../../../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../../../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../../../index.html">All files</a> / <a href="index.html">sawit-care/app/(tabs)</a> index.tsx</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>0/102</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>0/1</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>0/1</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>0/102</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line low'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a>
+<a name='L88'></a><a href='#L88'>88</a>
+<a name='L89'></a><a href='#L89'>89</a>
+<a name='L90'></a><a href='#L90'>90</a>
+<a name='L91'></a><a href='#L91'>91</a>
+<a name='L92'></a><a href='#L92'>92</a>
+<a name='L93'></a><a href='#L93'>93</a>
+<a name='L94'></a><a href='#L94'>94</a>
+<a name='L95'></a><a href='#L95'>95</a>
+<a name='L96'></a><a href='#L96'>96</a>
+<a name='L97'></a><a href='#L97'>97</a>
+<a name='L98'></a><a href='#L98'>98</a>
+<a name='L99'></a><a href='#L99'>99</a>
+<a name='L100'></a><a href='#L100'>100</a>
+<a name='L101'></a><a href='#L101'>101</a>
+<a name='L102'></a><a href='#L102'>102</a>
+<a name='L103'></a><a href='#L103'>103</a>
+<a name='L104'></a><a href='#L104'>104</a>
+<a name='L105'></a><a href='#L105'>105</a>
+<a name='L106'></a><a href='#L106'>106</a>
+<a name='L107'></a><a href='#L107'>107</a>
+<a name='L108'></a><a href='#L108'>108</a>
+<a name='L109'></a><a href='#L109'>109</a>
+<a name='L110'></a><a href='#L110'>110</a>
+<a name='L111'></a><a href='#L111'>111</a>
+<a name='L112'></a><a href='#L112'>112</a>
+<a name='L113'></a><a href='#L113'>113</a>
+<a name='L114'></a><a href='#L114'>114</a>
+<a name='L115'></a><a href='#L115'>115</a>
+<a name='L116'></a><a href='#L116'>116</a>
+<a name='L117'></a><a href='#L117'>117</a>
+<a name='L118'></a><a href='#L118'>118</a>
+<a name='L119'></a><a href='#L119'>119</a>
+<a name='L120'></a><a href='#L120'>120</a>
+<a name='L121'></a><a href='#L121'>121</a>
+<a name='L122'></a><a href='#L122'>122</a>
+<a name='L123'></a><a href='#L123'>123</a>
+<a name='L124'></a><a href='#L124'>124</a>
+<a name='L125'></a><a href='#L125'>125</a>
+<a name='L126'></a><a href='#L126'>126</a>
+<a name='L127'></a><a href='#L127'>127</a></td><td class="line-coverage quiet"><span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js"><span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" ><span class="branch-0 cbranch-no" title="branch not covered" >import { useCallback, useState } from 'react';</span></span></span>
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+&nbsp;
+import { ScanApiError, getDashboardSummary, getScanQuota, type ScanQuota } from '@/lib/scan-api';
+import { readCache } from '@/lib/offline-storage';
+import { cacheTimeWita, type CacheResult } from '@/lib/offline-cache';
+import { useAuth } from '@/providers/auth-provider';
+&nbsp;
+type Summary = Awaited&lt;ReturnType&lt;typeof getDashboardSummary&gt;&gt;;
+<span class="cstat-no" title="statement not covered" >const PRIMARY = '#1B5E20';</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >export default function HomeScreen() {</span>
+<span class="cstat-no" title="statement not covered" >  const { user, offline, refreshProfile } = useAuth();</span>
+<span class="cstat-no" title="statement not covered" >  if (!user) return null;</span>
+<span class="cstat-no" title="statement not covered" >  return &lt;Dashboard key={user.id} userId={user.id} plan={user.plan} offline={offline} refreshProfile={refreshProfile} /&gt;;</span>
+<span class="cstat-no" title="statement not covered" >}</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >function Dashboard({ userId, plan, offline, refreshProfile }: { userId: string; plan: string; offline: boolean; refreshProfile: () =&gt; Promise&lt;void&gt; }) {</span>
+<span class="cstat-no" title="statement not covered" >  const [quota, setQuota] = useState&lt;ScanQuota | null&gt;(null);</span>
+<span class="cstat-no" title="statement not covered" >  const [summary, setSummary] = useState&lt;CacheResult&lt;Summary&gt; | null&gt;(null);</span>
+<span class="cstat-no" title="statement not covered" >  const [error, setError] = useState&lt;string | null&gt;(null);</span>
+<span class="cstat-no" title="statement not covered" >  const [loading, setLoading] = useState(true);</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >  useFocusEffect(useCallback(() =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >    let active = true;</span>
+<span class="cstat-no" title="statement not covered" >    setLoading(true);</span>
+<span class="cstat-no" title="statement not covered" >    setQuota(null); setSummary(null); setError(null);</span>
+    // Re-read the account on every visit: a PRO grant made by an operator, or a
+    // payment that settled while the app was in the background, must appear
+    // without forcing the user to sign out and back in.
+<span class="cstat-no" title="statement not covered" >    if (!offline) void refreshProfile().catch(() =&gt; {});</span>
+<span class="cstat-no" title="statement not covered" >    if (!offline) getScanQuota().then(nextQuota =&gt; { if (active) setQuota(nextQuota); })</span>
+<span class="cstat-no" title="statement not covered" >      .catch(() =&gt; { if (active) setQuota(null); });</span>
+<span class="cstat-no" title="statement not covered" >    const summaryRequest = offline ? readCache.read&lt;Summary&gt;(userId, 'dashboard').then(result =&gt; { if (!result) throw new Error('Cache unavailable'); return result; }) : readCache.load(userId, 'dashboard', async () =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >      const data = await getDashboardSummary();</span>
+<span class="cstat-no" title="statement not covered" >      if (!active) throw new Error('Session changed');</span>
+<span class="cstat-no" title="statement not covered" >      return data;</span>
+<span class="cstat-no" title="statement not covered" >    });</span>
+<span class="cstat-no" title="statement not covered" >    summaryRequest</span>
+<span class="cstat-no" title="statement not covered" >      .then(nextSummary =&gt; { if (active) { setSummary(nextSummary); setError(null); } })</span>
+<span class="cstat-no" title="statement not covered" >      .catch((cause: unknown) =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >        if (active) setError(cause instanceof ScanApiError ? cause.message : 'Ringkasan tidak dapat dimuat. Periksa koneksi.');</span>
+<span class="cstat-no" title="statement not covered" >      })</span>
+<span class="cstat-no" title="statement not covered" >      .finally(() =&gt; { if (active) setLoading(false); });</span>
+<span class="cstat-no" title="statement not covered" >    return () =&gt; { active = false; };</span>
+<span class="cstat-no" title="statement not covered" >  }, [userId, offline, refreshProfile]));</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >  const remaining = quota?.remaining;</span>
+<span class="cstat-no" title="statement not covered" >  const limit = quota?.limit;</span>
+<span class="cstat-no" title="statement not covered" >  const progress = typeof remaining === 'number' &amp;&amp; typeof limit === 'number' &amp;&amp; limit &gt; 0</span>
+<span class="cstat-no" title="statement not covered" >    ? `${Math.max(0, Math.min(100, ((limit - remaining) / limit) * 100))}%` as `${number}%`</span>
+<span class="cstat-no" title="statement not covered" >    : '0%';</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >  return (</span>
+<span class="cstat-no" title="statement not covered" >    &lt;ScrollView style={styles.screen} contentContainerStyle={styles.screenContent}&gt;</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >      &lt;View style={styles.header}&gt;&lt;View&gt;&lt;Text style={styles.greeting}&gt;Halo, Petani!&lt;/Text&gt;&lt;Text style={styles.subtitle}&gt;Rawat kebun sawit lebih mudah.&lt;/Text&gt;&lt;/View&gt;&lt;Pressable accessibilityRole="button" accessibilityLabel={plan === 'pro' ? 'Paket PRO, buka halaman perpanjangan' : 'Paket Gratis, buka halaman upgrade'} onPress={() =&gt; router.push('/payments')} style={styles.badgeButton}&gt;&lt;Text style={styles.badge}&gt;{plan === 'pro' ? 'Paket PRO' : 'Paket Gratis · Upgrade'}&lt;/Text&gt;&lt;/Pressable&gt;&lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >      {plan !== 'pro' &amp;&amp; (</span>
+<span class="cstat-no" title="statement not covered" >        &lt;Pressable accessibilityRole="button" accessibilityLabel="Upgrade ke PRO" onPress={() =&gt; router.push('/payments')} style={styles.upgradeCard}&gt;</span>
+<span class="cstat-no" title="statement not covered" >          &lt;View style={styles.upgradeIcon}&gt;&lt;SymbolView name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} tintColor="#FFFFFF" size={20} /&gt;&lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >          &lt;View style={styles.upgradeBody}&gt;</span>
+<span class="cstat-no" title="statement not covered" >            &lt;Text style={styles.upgradeTitle}&gt;Buka semua fitur dengan PRO&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >            &lt;Text style={styles.upgradeText}&gt;Scan tanpa batas, tandai pohon, dan ekspor laporan PDF. Mulai Rp25.000/bulan.&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >          &lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >          &lt;Text style={styles.upgradeChevron}&gt;›&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >        &lt;/Pressable&gt;</span>
+      )}
+<span class="cstat-no" title="statement not covered" >      &lt;View style={styles.quotaCard}&gt;</span>
+<span class="cstat-no" title="statement not covered" >        &lt;View style={styles.row}&gt;&lt;Text style={styles.cardTitle}&gt;Sisa Kuota Scan Hari Ini&lt;/Text&gt;{loading ? &lt;ActivityIndicator color={PRIMARY} /&gt; : &lt;Text style={styles.quota}&gt;{!quota ? '—' : limit === null ? '∞' : `${remaining ?? '—'}/${limit}`}&lt;/Text&gt;}&lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >        {limit !== null &amp;&amp; &lt;View style={styles.progressBackground}&gt;&lt;View style={[styles.progress, { width: progress }]} /&gt;&lt;/View&gt;}</span>
+<span class="cstat-no" title="statement not covered" >        &lt;Text style={styles.helper}&gt;{error ?? (!quota ? 'Kuota tidak tersedia tanpa koneksi.' : limit === null ? 'Kuota scan Anda tidak dibatasi.' : 'Kuota dihitung ulang setiap hari pukul 00.00 WITA.')}&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >      &lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >      &lt;Text style={styles.sectionTitle}&gt;Ringkasan Scan&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >      {summary?.source === 'cache' &amp;&amp; &lt;Text style={styles.summaryPeriod}&gt;Tidak terhubung ke server. Data tersimpan {cacheTimeWita(summary.cachedAt)}; mungkin tidak terbaru. Scan baru dan perubahan memerlukan koneksi.&lt;/Text&gt;}</span>
+<span class="cstat-no" title="statement not covered" >      {quota &amp;&amp; &lt;Text style={styles.summaryPeriod}&gt;{quota.plan === 'pro' ? 'Seluruh riwayat scan' : '7 hari terakhir'}&lt;/Text&gt;}</span>
+<span class="cstat-no" title="statement not covered" >      &lt;View style={styles.statsRow}&gt;</span>
+<span class="cstat-no" title="statement not covered" >        &lt;Pressable accessibilityRole="button" accessibilityLabel="Lihat riwayat scan" onPress={() =&gt; router.push('/(tabs)/history')} style={styles.statCard}&gt;&lt;SymbolView name={{ ios: 'viewfinder', android: 'center_focus_strong', web: 'center_focus_strong' }} tintColor={PRIMARY} size={20} /&gt;&lt;Text style={styles.statValue}&gt;{summary?.data.total_scans ?? '—'}&lt;/Text&gt;&lt;Text style={styles.statLabel}&gt;Total Scan&lt;/Text&gt;&lt;/Pressable&gt;</span>
+<span class="cstat-no" title="statement not covered" >        &lt;View style={styles.statCard}&gt;&lt;SymbolView name={{ ios: 'questionmark.circle', android: 'help', web: 'help' }} tintColor="#757575" size={20} /&gt;&lt;Text style={styles.statValue}&gt;{summary?.data.pending_scans ?? '—'}&lt;/Text&gt;&lt;Text style={styles.statLabel}&gt;Belum ditentukan&lt;/Text&gt;&lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >      &lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >      &lt;View style={styles.graphCard}&gt;</span>
+<span class="cstat-no" title="statement not covered" >        &lt;Text style={styles.graphTitle}&gt;Grafik Scan&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >        {loading ? &lt;ActivityIndicator color={PRIMARY} /&gt; : !summary ? (</span>
+<span class="cstat-no" title="statement not covered" >          &lt;Text style={styles.graphText}&gt;{error ?? 'Statistik scan tidak tersedia.'}&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >        ) : summary.data.total_scans === 0 ? (</span>
+<span class="cstat-no" title="statement not covered" >          &lt;Text style={styles.graphText}&gt;Belum ada scan pada periode ini.&lt;/Text&gt;</span>
+        ) : (
+<span class="cstat-no" title="statement not covered" >          &lt;&gt;</span>
+<span class="cstat-no" title="statement not covered" >            &lt;Text style={styles.graphText}&gt;Belum ditentukan berarti hasil model di bawah 75% atau model tidak tersedia. Ini bukan diagnosis.&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >            {([</span>
+<span class="cstat-no" title="statement not covered" >              { label: 'Total scan', count: summary.data.total_scans },</span>
+<span class="cstat-no" title="statement not covered" >              { label: 'Belum ditentukan', count: summary.data.pending_scans },</span>
+<span class="cstat-no" title="statement not covered" >            ]).map(item =&gt; (</span>
+<span class="cstat-no" title="statement not covered" >              &lt;View key={item.label} accessible accessibilityLabel={`${item.label}: ${item.count} scan`} style={styles.graphRow}&gt;</span>
+<span class="cstat-no" title="statement not covered" >                &lt;View style={styles.row}&gt;&lt;Text style={styles.graphText}&gt;{item.label}&lt;/Text&gt;&lt;Text style={styles.graphCount}&gt;{item.count}&lt;/Text&gt;&lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >                &lt;View style={styles.graphTrack}&gt;&lt;View style={[styles.graphBar, { width: `${Math.max(0, Math.min(100, item.count / summary.data.total_scans * 100))}%` }]} /&gt;&lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >              &lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >            ))}</span>
+<span class="cstat-no" title="statement not covered" >          &lt;/&gt;</span>
+        )}
+<span class="cstat-no" title="statement not covered" >      &lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >      &lt;Pressable accessibilityRole="button" onPress={() =&gt; router.push('/(tabs)/scan')} style={styles.scanButton}&gt;&lt;Text style={styles.scanButtonText}&gt;Scan Sekarang&lt;/Text&gt;&lt;/Pressable&gt;</span>
+<span class="cstat-no" title="statement not covered" >      &lt;View style={styles.infoCard}&gt;&lt;Text style={styles.infoTitle}&gt;Cara memakai hasil scan&lt;/Text&gt;&lt;Text style={styles.infoText}&gt;Hasil klasifikasi hanya menggambarkan bagian daun yang difoto, bukan kondisi seluruh pohon. Gunakan foto ulang dari sudut dan jarak yang sama untuk memantau perkembangan.&lt;/Text&gt;&lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >    &lt;/ScrollView&gt;</span>
+  );
+<span class="cstat-no" title="statement not covered" >}</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >const styles = StyleSheet.create({</span>
+<span class="cstat-no" title="statement not covered" >  screen: { flex: 1, backgroundColor: '#F5F5F5' }, screenContent: { padding: 20, paddingTop: 58, paddingBottom: 32 },</span>
+<span class="cstat-no" title="statement not covered" >  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }, greeting: { color: '#1B1B1B', fontSize: 26, fontWeight: '800' }, subtitle: { color: '#757575', fontSize: 14, marginTop: 5 },</span>
+<span class="cstat-no" title="statement not covered" >  badge: { color: PRIMARY, backgroundColor: '#E8F5E9', borderRadius: 16, fontSize: 12, fontWeight: '700', paddingHorizontal: 11, paddingVertical: 8 },</span>
+<span class="cstat-no" title="statement not covered" >  badgeButton: { borderRadius: 16 },</span>
+<span class="cstat-no" title="statement not covered" >  upgradeCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: PRIMARY, borderRadius: 16, padding: 16, marginBottom: 16 },</span>
+<span class="cstat-no" title="statement not covered" >  upgradeIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },</span>
+<span class="cstat-no" title="statement not covered" >  upgradeBody: { flex: 1 },</span>
+<span class="cstat-no" title="statement not covered" >  upgradeTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },</span>
+<span class="cstat-no" title="statement not covered" >  upgradeText: { color: '#D7EBD8', fontSize: 12, lineHeight: 17, marginTop: 3 },</span>
+<span class="cstat-no" title="statement not covered" >  upgradeChevron: { color: '#FFFFFF', fontSize: 26, fontWeight: '300', marginLeft: 2 },</span>
+<span class="cstat-no" title="statement not covered" >  quotaCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18, marginBottom: 26, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 }, row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, cardTitle: { color: '#424242', fontSize: 15, fontWeight: '700' }, quota: { color: PRIMARY, fontSize: 18, fontWeight: '800' },</span>
+<span class="cstat-no" title="statement not covered" >  progressBackground: { height: 9, backgroundColor: '#E0E0E0', borderRadius: 8, marginTop: 14, overflow: 'hidden' }, progress: { height: '100%', backgroundColor: PRIMARY, borderRadius: 8 }, helper: { color: '#757575', fontSize: 12, marginTop: 10 },</span>
+<span class="cstat-no" title="statement not covered" >  sectionTitle: { color: '#212121', fontSize: 18, fontWeight: '800', marginBottom: 4 }, summaryPeriod: { color: '#757575', fontSize: 13, marginBottom: 12 }, statsRow: { flexDirection: 'row', gap: 12, marginBottom: 20 }, statCard: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16 }, statValue: { color: '#212121', fontSize: 28, fontWeight: '800', marginTop: 4 }, statLabel: { color: '#757575', fontSize: 13, marginTop: 2 },</span>
+<span class="cstat-no" title="statement not covered" >  infoCard: { backgroundColor: '#E8F5E9', borderRadius: 14, padding: 17 }, infoTitle: { color: PRIMARY, fontSize: 15, fontWeight: '800', marginBottom: 5 }, infoText: { color: '#4E6B50', fontSize: 13, lineHeight: 19 },</span>
+<span class="cstat-no" title="statement not covered" >  graphCard: { backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, marginBottom: 16 }, graphTitle: { color: '#212121', fontSize: 17, fontWeight: '800', marginBottom: 8 }, graphText: { color: '#424242', fontSize: 14, lineHeight: 20 }, graphCount: { color: '#212121', fontSize: 14, fontWeight: '700' }, graphRow: { marginTop: 12 }, graphTrack: { height: 12, backgroundColor: '#E0E0E0', borderRadius: 6, marginTop: 5, overflow: 'hidden' }, graphBar: { height: '100%', backgroundColor: PRIMARY, borderRadius: 6 },</span>
+<span class="cstat-no" title="statement not covered" >  scanButton: { backgroundColor: PRIMARY, borderRadius: 12, padding: 14, alignItems: 'center', marginBottom: 16 }, scanButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },</span>
+<span class="cstat-no" title="statement not covered" >});</span>
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-12-14T09:35:41.500Z
+            </div>
+        <script src="../../../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../../../sorter.js"></script>
+        <script src="../../../block-navigation.js"></script>
+    </body>
+</html>
+    

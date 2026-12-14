@@ -5,6 +5,7 @@ import { request } from '@/lib/api';
 import { getScanPhoto, releaseScanPhoto, type ScanItem, type ScanPhotoSource } from '@/lib/scan-api';
 import { loadTreeTimeline, scanDetailFromTimeline, type TreeTimelinePage } from '@/lib/tree-timeline';
 import { rescanDestination } from '@/lib/tree-rescan';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 type Trend = 'IMPROVING' | 'STABLE' | 'WORSENING';
 type ProgressItem = { id: string; previous_scan_id: string; current_scan_id: string; trend: Trend; created_at: string };
@@ -51,6 +52,7 @@ function TimelinePhoto({ item, number, trend, onOpen }: { item: ScanItem; number
 
 export default function TreeTimelineScreen() {
   const { id, from } = useLocalSearchParams<{ id?: string; from?: string }>();
+const bottomInset = useBottomInset();
   const [result, setResult] = useState<TreeTimelinePage | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -105,7 +107,7 @@ export default function TreeTimelineScreen() {
     } catch { if (session.active) setError('Halaman berikutnya tidak dapat dimuat. Coba lagi.'); }
     finally { session.paging = false; if (session.active) setLoading(false); }
   };
-  return <ScrollView contentContainerStyle={styles.screen}>
+  return <ScrollView contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]}>
     <Text style={styles.title}>Progress pohon</Text>
     <Text style={styles.intro}>Foto scan yang terhubung ke pohon ini, {order === 'oldest' ? 'dari yang paling awal' : 'mulai dengan foto terbaru'}. Label perubahan dibandingkan dengan pemeriksaan sebelumnya pada pohon yang sama.</Text>
     <View style={styles.orderRow}>

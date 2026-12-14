@@ -7,6 +7,7 @@ import { ScanApiError, getDashboardSummary, getScanQuota, type ScanQuota } from 
 import { readCache } from '@/lib/offline-storage';
 import { cacheTimeWita, type CacheResult } from '@/lib/offline-cache';
 import { useAuth } from '@/providers/auth-provider';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 type Summary = Awaited<ReturnType<typeof getDashboardSummary>>;
 const PRIMARY = '#1B5E20';
@@ -18,6 +19,7 @@ export default function HomeScreen() {
 }
 
 function Dashboard({ userId, plan, offline, refreshProfile }: { userId: string; plan: string; offline: boolean; refreshProfile: () => Promise<void> }) {
+  const bottomInset = useBottomInset();
   const [quota, setQuota] = useState<ScanQuota | null>(null);
   const [summary, setSummary] = useState<CacheResult<Summary> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +56,7 @@ function Dashboard({ userId, plan, offline, refreshProfile }: { userId: string; 
     : '0%';
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.screenContent}>
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.screenContent, { paddingBottom: bottomInset }]}>
 
       <View style={styles.header}><View><Text style={styles.greeting}>Halo, Petani!</Text><Text style={styles.subtitle}>Rawat kebun sawit lebih mudah.</Text></View><Pressable accessibilityRole="button" accessibilityLabel={plan === 'pro' ? 'Paket PRO, buka halaman perpanjangan' : 'Paket Gratis, buka halaman upgrade'} onPress={() => router.push('/payments')} style={styles.badgeButton}><Text style={styles.badge}>{plan === 'pro' ? 'Paket PRO' : 'Paket Gratis · Upgrade'}</Text></Pressable></View>
       {plan !== 'pro' && (

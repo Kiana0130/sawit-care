@@ -296,3 +296,44 @@ async def test_timeline_cursor_ties_validation_and_exhaustion(context):
     malformed = base64.urlsafe_b64encode(json.dumps([tree, 'oldest', '2026-01-01', 12]).encode()).decode()
     for params in ({'cursor': 'bad!'}, {'cursor': malformed}, {'cursor': first['next_cursor'], 'order': 'newest'}, {'cursor': first['next_cursor'], 'page': 2}):
         assert (await client.get(path, params=params, headers=headers[0])).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_duplicate_tree_name_is_rejected_case_insensitively(context):
+    """Two trees with the same name are indistinguishable on the map and timeline."""
+    client, headers, _ = context
+    first = await client.post('/v1/trees', headers=headers[0], json={'name': 'POHON 1', 'latitude': -1.5, 'longitude': 120.2})
+    assert first.status_code == 201
+    same = await client.post('/v1/trees', headers=headers[0], json={'name': 'pohon 1', 'latitude': -1.6, 'longitude': 120.3})
+    assert same.status_code == 409
+    assert same.json()['detail'] == 'TREE_NAME_TAKEN'
+    # Another account may still use the same name.
+    other = await client.post('/v1/trees', headers=headers[1], json={'name': 'POHON 1', 'latitude': -1.5, 'longitude': 120.2})
+    assert other.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_replaying_a_create_with_the_same_id_returns_the_existing_tree(context):
+    """A retry after a lost response must not create a second tree."""
+    client, headers, _ = context
+    tree_id = str(uuid.uuid4())
+    payload = {'id': tree_id, 'name': 'POHON 2', 'latitude': -1.5, 'longitude': 120.2}
+    first = await client.post('/v1/trees', headers=headers[0], json=payload)
+    assert first.status_code == 201
+    replay = await client.post('/v1/trees', headers=headers[0], json=payload)
+    assert replay.status_code == 201
+    assert replay.json()['id'] == tree_id
+    listing = await client.get('/v1/trees', headers=headers[0])
+    assert listing.json()['total'] == 1
+
+
+@pytest.mark.asyncio
+async def test_replaying_the_same_id_with_a_different_name_reports_duplicate(context):
+    """The client relies on this code to recover by linking instead of retrying."""
+    client, headers, _ = context
+    tree_id = str(uuid.uuid4())
+    first = await client.post('/v1/trees', headers=headers[0], json={'id': tree_id, 'name': 'POHON 3', 'latitude': -1.5, 'longitude': 120.2})
+    assert first.status_code == 201
+    renamed = await client.post('/v1/trees', headers=headers[0], json={'id': tree_id, 'name': 'POHON 4', 'latitude': -1.5, 'longitude': 120.2})
+    assert renamed.status_code == 409
+    assert renamed.json()['detail'] == 'DUPLICATE_REQUEST'

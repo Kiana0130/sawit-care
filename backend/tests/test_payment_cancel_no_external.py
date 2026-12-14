@@ -149,3 +149,129 @@ async def test_cancel_grants_when_the_provider_says_it_was_paid(payment_client, 
         assert await db.scalar(select(Subscription)) is not None
         payment = await db.scalar(select(Payment).where(Payment.order_id == 'late'))
         assert payment.transaction_status == 'settlement'
+
+
+# Basis paths of cancel_payment that no test reached. Each covers one branch that
+# coverage reported as dead: an unknown order, a foreign order, a transaction the
+# operator must review, an already terminal transaction, and one that turned
+# terminal at the provider between opening the page and pressing cancel.
+
+@pytest.mark.asyncio
+async def test_cancel_a_created_order_never_contacts_the_provider(payment_client, monkeypatch):
+    """A checkout that was never sent to Midtrans is written off locally.
+
+    This is basis path P6: `created` skips reconcile entirely, so cancelling must
+    work even when the provider is unreachable.
+    """
+    sandbox(monkeypatch)
+    client, sessions = payment_client
+    async with sessions() as db:
+        user = await db.scalar(select(User))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='never-sent',
+                       transaction_status='created', gross_amount=25000))
+        await db.commit()
+
+    async def provider(method, url, body=None):
+        raise AssertionError('cancel must not call the provider for a created order')
+    monkeypatch.setattr(payments, 'midtrans_request', provider)
+
+    response = await client.post('/v1/payments/never-sent/cancel')
+    assert response.status_code == 200
+    assert response.json()['status'] == 'cancel'
+    async with sessions() as db:
+        payment = await db.scalar(select(Payment).where(Payment.order_id == 'never-sent'))
+        assert payment.transaction_status == 'cancel'
+        assert await db.scalar(select(Subscription)) is None
+
+
+@pytest.mark.asyncio
+async def test_cancel_unknown_order_is_not_found(payment_client, monkeypatch):
+    sandbox(monkeypatch)
+    client, _ = payment_client
+    response = await client.post('/v1/payments/does-not-exist/cancel')
+    assert response.status_code == 404
+    assert response.json()['detail'] == 'RESOURCE_NOT_FOUND'
+
+
+@pytest.mark.asyncio
+async def test_cancel_never_touches_another_users_payment(payment_client, monkeypatch):
+    """The lookup is scoped to the owner, so a guessed order id must not be cancellable."""
+    sandbox(monkeypatch)
+    client, sessions = payment_client
+    async with sessions() as db:
+        owner = await db.scalar(select(User))
+        db.add(Payment(user_id=owner.id, client_id=uuid.uuid4(), order_id='someone-else',
+                       transaction_status='pending', gross_amount=25000,
+                       redirect_url='https://app.sandbox.midtrans.com/snap/v4/redirection/abc'))
+        await db.commit()
+    # The client is authenticated as the fixture user, which is that same owner,
+    # so prove the scoping with a second user instead.
+    async with sessions() as db:
+        from app.models import User as UserModel
+        other = UserModel(id=uuid.uuid4(), name='Other', email='other@example.com', password_hash='unused')
+        db.add(other)
+        await db.commit()
+        other_id = str(other.id)
+    from app.core.security import create_access_token
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test',
+                           headers={'Authorization': f'Bearer {create_access_token(other_id)}'}) as stranger:
+        response = await stranger.post('/v1/payments/someone-else/cancel')
+    assert response.status_code == 404
+    async with sessions() as db:
+        payment = await db.scalar(select(Payment).where(Payment.order_id == 'someone-else'))
+        assert payment.transaction_status == 'pending'
+
+
+@pytest.mark.asyncio
+async def test_cancel_refuses_a_transaction_awaiting_operator_review(payment_client, monkeypatch):
+    sandbox(monkeypatch)
+    client, sessions = payment_client
+    async with sessions() as db:
+        user = await db.scalar(select(User))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='contradictory',
+                       transaction_status='review_required', gross_amount=25000))
+        await db.commit()
+    response = await client.post('/v1/payments/contradictory/cancel')
+    assert response.status_code == 409
+    assert response.json()['detail'] == 'PAYMENT_TERMINAL_REVIEW_REQUIRED'
+
+
+@pytest.mark.asyncio
+async def test_cancel_on_an_already_terminal_transaction_is_a_no_op(payment_client, monkeypatch):
+    """Cancelling an expired transaction must not error or reopen it."""
+    sandbox(monkeypatch)
+    client, sessions = payment_client
+    async with sessions() as db:
+        user = await db.scalar(select(User))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='expired-one',
+                       transaction_status='expire', gross_amount=25000))
+        await db.commit()
+    response = await client.post('/v1/payments/expired-one/cancel')
+    assert response.status_code == 200
+    assert response.json()['status'] == 'expire'
+    async with sessions() as db:
+        payment = await db.scalar(select(Payment).where(Payment.order_id == 'expired-one'))
+        assert payment.transaction_status == 'expire'
+
+
+@pytest.mark.asyncio
+async def test_cancel_returns_the_provider_state_when_it_turned_terminal(payment_client, monkeypatch):
+    """A checkout that expired at Midtrans is reported, not forced to 'cancel'."""
+    sandbox(monkeypatch)
+    client, sessions = payment_client
+    async with sessions() as db:
+        user = await db.scalar(select(User))
+        db.add(Payment(user_id=user.id, client_id=uuid.uuid4(), order_id='expired-later',
+                       transaction_status='pending', gross_amount=25000,
+                       redirect_url='https://app.sandbox.midtrans.com/snap/v4/redirection/abc'))
+        await db.commit()
+
+    async def provider(method, url, body=None):
+        return {'order_id': 'expired-later', 'gross_amount': '25000', 'transaction_status': 'expire'}
+    monkeypatch.setattr(payments, 'midtrans_request', provider)
+
+    response = await client.post('/v1/payments/expired-later/cancel')
+    assert response.status_code == 200
+    assert response.json()['status'] == 'expire'

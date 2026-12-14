@@ -13,12 +13,14 @@ import {
 } from '@/lib/payments';
 import { assertServerAuthorized } from '@/lib/network-authorization';
 import { useAuth } from '@/providers/auth-provider';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 const api = createPaymentClient(request);
 const attempts = createAttemptManager(attemptStorage, Crypto.randomUUID);
 
 export default function UpgradeScreen() {
   const { user, refreshProfile } = useAuth();
+const bottomInset = useBottomInset();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selected, setSelected] = useState<string>('pro_1m');
   const [items, setItems] = useState<Payment[]>([]);
@@ -148,7 +150,7 @@ export default function UpgradeScreen() {
 
   const activePlan = plans.find(plan => plan.plan_code === selected);
 
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+  return <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}>
     <Text style={styles.eyebrow}>LANGGANAN SAWIT CARE</Text>
     <Text style={styles.title}>{isPro ? 'Perpanjang PRO' : 'Upgrade ke PRO'}</Text>
     <Text style={styles.intro}>Buka peta pohon, riwayat perkembangan, laporan PDF, dan scan tanpa batas.</Text>

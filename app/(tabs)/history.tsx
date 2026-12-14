@@ -15,6 +15,7 @@ import { useAuth } from '@/providers/auth-provider';
 import { HistoryThumbnail } from '@/components/history-thumbnail';
 import { DatePicker } from '@/components/report-date-picker';
 import { isValidReportRange } from '@/lib/report-dates';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 type Filter = 'all' | 'healthy' | 'sick' | 'pending';
 type ScanItem = Awaited<ReturnType<typeof getScanHistory>>['items'][number];
@@ -28,6 +29,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 export default function HistoryScreen() {
   const { user, offline } = useAuth();
   const userId = user?.id;
+const bottomInset = useBottomInset();
   const [sort, setSort] = useState<'latest' | 'oldest'>('latest');
   const [filter, setFilter] = useState<Filter>('all');
   const [start, setStart] = useState('');
@@ -145,7 +147,7 @@ export default function HistoryScreen() {
         data={!loading && !error ? cachedAt ? items.filter(item => !!user && cacheOwner === userId && visibleCachedScan(item, user, cachedAt)) : items : []}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
         showsVerticalScrollIndicator={false}
         ListFooterComponent={!loading && !error && (page > 1 || hasMore) ? <View style={styles.pagination}>
           {page > 1 && <Pressable accessibilityRole="button" accessibilityLabel="Halaman sebelumnya" onPress={() => load(page - 1)}><Text style={styles.retry}>Sebelumnya</Text></Pressable>}

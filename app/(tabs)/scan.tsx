@@ -18,6 +18,7 @@ import { loadPhotoRetention } from '@/lib/photo-retention';
 
 import { pendingScans } from '@/lib/pending-scan-storage';
 import { useAuth } from '@/providers/auth-provider';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 const PRIMARY = '#1B5E20';
 
@@ -26,6 +27,7 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
   const [loading, setLoading] = useState(false);
   const { user, tokenGeneration, offline } = useAuth();
   const account = user?.id ?? '';
+const bottomInset = useBottomInset();
   const currentAccount = useRef(account);
   const currentSession = useRef(tokenGeneration);
   const [pending, setPending] = useState<string | null>(null);
@@ -79,11 +81,11 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
         showPermissionDenied('kamera');
         return;
       }
-      // No allowsEditing/aspect: Android's forced crop dialog pushed users into
-      // tight close-ups, while the training data is environmental framing (whole
-      // fronds, natural background). Model 2 holds 100% down to a 50% crop but
-      // falls to 42% at 25%, so the framing has to stay the user's choice.
-      const result = await ImagePicker.launchCameraAsync({ quality: 0.9 });
+      // allowsEditing gives the user the crop preview they asked for. The aspect
+      // ratio is deliberately omitted: a fixed 4:3 box forced a tight close-up,
+      // while the training data is environmental framing. Without `aspect` the box
+      // starts at the full image and can be dragged in or left as-is.
+      const result = await ImagePicker.launchCameraAsync({ allowsEditing: true, quality: 0.9 });
       if (!result.canceled && currentAccount.current === account && currentSession.current === tokenGeneration) setImage(result.assets[0]);
     } catch {
       showMessage('Kamera tidak tersedia', 'Tidak dapat membuka kamera. Silakan coba lagi.');
@@ -97,8 +99,8 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
         showPermissionDenied('galeri foto');
         return;
       }
-      // Same rule as the camera: let the user keep the original framing.
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
+      // Same as the camera: preview with an adjustable crop, no forced ratio.
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, quality: 0.9 });
       if (!result.canceled && currentAccount.current === account && currentSession.current === tokenGeneration) setImage(result.assets[0]);
     } catch {
       showMessage('Galeri tidak tersedia', 'Tidak dapat membuka galeri. Silakan coba lagi.');
@@ -224,7 +226,7 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
 
   const submitDisabled = !account || readyAccount !== account || !!pending || storageError;
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
+    <ScrollView style={styles.scroll} contentContainerStyle={[styles.container, { paddingBottom: bottomInset }]}>
       <Text style={styles.headerTitle}>Pindai Daun Sawit</Text>
       {storageError && <Text>Penyimpanan tidak tersedia. Tutup dan buka kembali layar ini sebelum mengirim scan.</Text>}
       {pending && readyAccount === account && <View style={styles.pendingCard}>
@@ -238,7 +240,7 @@ export default function ScanScreen({ treeId, referencePhoto, referenceState, onR
       </View> : <View style={styles.imageContainer}>
         {image ? <Image source={{ uri: image.uri }} style={styles.image} /> : <View style={styles.placeholder}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor="#9E9E9E" size={48} /><Text style={styles.placeholderText}>Belum ada foto dipilih</Text></View>}
       </View>}
-      <View style={styles.hint}><SymbolView name={{ ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }} tintColor="#616161" size={16} /><Text style={styles.hintText}>Foto satu pelepah utuh dari jarak sedang, latar kebun tetap terlihat. Jangan dipotong rapat ke satu titik. Pastikan fokus dan cahaya cukup.</Text></View>
+      <View style={styles.hint}><SymbolView name={{ ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }} tintColor="#616161" size={16} /><Text style={styles.hintText}>Satu pelepah utuh, latar kebun tetap terlihat. Kotak crop bisa dibiarkan penuh. Hindari memotong rapat ke satu titik.</Text></View>
       <View style={styles.buttonRow}>
         <Pressable accessibilityRole="button" style={[styles.buttonSecondary, styles.buttonHalf]} onPress={takePhoto}><SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Ambil Foto</Text></Pressable>
         <Pressable accessibilityRole="button" style={[styles.buttonSecondary, styles.buttonHalf]} onPress={pickImage}><SymbolView name={{ ios: 'photo', android: 'photo_library', web: 'photo_library' }} tintColor={PRIMARY} size={19} /><Text style={styles.buttonSecondaryText}>Galeri</Text></Pressable>

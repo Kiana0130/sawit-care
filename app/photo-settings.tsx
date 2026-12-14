@@ -11,12 +11,14 @@ import {
   type PhotoRetentionPolicy,
 } from '@/lib/photo-retention';
 import { useAuth } from '@/providers/auth-provider';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 const PRIMARY = '#1B5E20';
 
 export default function PhotoSettingsScreen() {
   const { user } = useAuth();
   const userId = user?.id;
+const bottomInset = useBottomInset();
   const [selected, setSelected] = useState<PhotoRetentionPolicy>(DEFAULT_PHOTO_RETENTION);
   const [saved, setSaved] = useState<PhotoRetentionPolicy>(DEFAULT_PHOTO_RETENTION);
   const [loading, setLoading] = useState(true);
@@ -54,7 +56,7 @@ export default function PhotoSettingsScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}>
       <Text style={styles.heading}>Foto di Perangkat</Text>
       <Text style={styles.body}>Atur apakah foto scan tetap disimpan di HP setelah berhasil dikirim ke server.</Text>
       <View style={styles.help}>

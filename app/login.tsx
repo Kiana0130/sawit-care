@@ -7,10 +7,12 @@ import { getApiErrorMessage, resendVerification } from '@/lib/api';
 import { showMessage } from '@/lib/feedback';
 import { GoogleSignInCancelled, GoogleSignInUnavailable, getGoogleIdToken, googleSignInConfigured } from '@/lib/google-signin';
 import { useAuth } from '@/providers/auth-provider';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 const PRIMARY = '#1B5E20';
 
 export default function LoginScreen() {
+  const bottomInset = useBottomInset();
   const { passwordChanged } = useLocalSearchParams<{ passwordChanged?: string }>();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -74,7 +76,7 @@ export default function LoginScreen() {
     // the keyboard; without a behavior the lower fields stay hidden under it.
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { paddingBottom: bottomInset }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}

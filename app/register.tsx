@@ -6,10 +6,12 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { getApiErrorMessage } from '@/lib/api';
 import { showMessage } from '@/lib/feedback';
 import { useAuth } from '@/providers/auth-provider';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 const PRIMARY = '#1B5E20';
 
 export default function RegisterScreen() {
+  const bottomInset = useBottomInset();
   const [nama, setNama] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -59,7 +61,7 @@ export default function RegisterScreen() {
     // the keyboard; without a behavior the lower fields stay hidden under it.
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { paddingBottom: bottomInset }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         // Keeps the last field reachable above the keyboard on Android too.

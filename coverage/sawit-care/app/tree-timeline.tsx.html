@@ -1,0 +1,532 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for sawit-care/app/tree-timeline.tsx</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../../prettify.css" />
+    <link rel="stylesheet" href="../../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../../index.html">All files</a> / <a href="index.html">sawit-care/app</a> tree-timeline.tsx</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>0/129</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>0/1</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>0/1</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">0% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>0/129</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line low'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a>
+<a name='L88'></a><a href='#L88'>88</a>
+<a name='L89'></a><a href='#L89'>89</a>
+<a name='L90'></a><a href='#L90'>90</a>
+<a name='L91'></a><a href='#L91'>91</a>
+<a name='L92'></a><a href='#L92'>92</a>
+<a name='L93'></a><a href='#L93'>93</a>
+<a name='L94'></a><a href='#L94'>94</a>
+<a name='L95'></a><a href='#L95'>95</a>
+<a name='L96'></a><a href='#L96'>96</a>
+<a name='L97'></a><a href='#L97'>97</a>
+<a name='L98'></a><a href='#L98'>98</a>
+<a name='L99'></a><a href='#L99'>99</a>
+<a name='L100'></a><a href='#L100'>100</a>
+<a name='L101'></a><a href='#L101'>101</a>
+<a name='L102'></a><a href='#L102'>102</a>
+<a name='L103'></a><a href='#L103'>103</a>
+<a name='L104'></a><a href='#L104'>104</a>
+<a name='L105'></a><a href='#L105'>105</a>
+<a name='L106'></a><a href='#L106'>106</a>
+<a name='L107'></a><a href='#L107'>107</a>
+<a name='L108'></a><a href='#L108'>108</a>
+<a name='L109'></a><a href='#L109'>109</a>
+<a name='L110'></a><a href='#L110'>110</a>
+<a name='L111'></a><a href='#L111'>111</a>
+<a name='L112'></a><a href='#L112'>112</a>
+<a name='L113'></a><a href='#L113'>113</a>
+<a name='L114'></a><a href='#L114'>114</a>
+<a name='L115'></a><a href='#L115'>115</a>
+<a name='L116'></a><a href='#L116'>116</a>
+<a name='L117'></a><a href='#L117'>117</a>
+<a name='L118'></a><a href='#L118'>118</a>
+<a name='L119'></a><a href='#L119'>119</a>
+<a name='L120'></a><a href='#L120'>120</a>
+<a name='L121'></a><a href='#L121'>121</a>
+<a name='L122'></a><a href='#L122'>122</a>
+<a name='L123'></a><a href='#L123'>123</a>
+<a name='L124'></a><a href='#L124'>124</a>
+<a name='L125'></a><a href='#L125'>125</a>
+<a name='L126'></a><a href='#L126'>126</a>
+<a name='L127'></a><a href='#L127'>127</a>
+<a name='L128'></a><a href='#L128'>128</a>
+<a name='L129'></a><a href='#L129'>129</a>
+<a name='L130'></a><a href='#L130'>130</a>
+<a name='L131'></a><a href='#L131'>131</a>
+<a name='L132'></a><a href='#L132'>132</a>
+<a name='L133'></a><a href='#L133'>133</a>
+<a name='L134'></a><a href='#L134'>134</a>
+<a name='L135'></a><a href='#L135'>135</a>
+<a name='L136'></a><a href='#L136'>136</a>
+<a name='L137'></a><a href='#L137'>137</a>
+<a name='L138'></a><a href='#L138'>138</a>
+<a name='L139'></a><a href='#L139'>139</a>
+<a name='L140'></a><a href='#L140'>140</a>
+<a name='L141'></a><a href='#L141'>141</a>
+<a name='L142'></a><a href='#L142'>142</a>
+<a name='L143'></a><a href='#L143'>143</a>
+<a name='L144'></a><a href='#L144'>144</a>
+<a name='L145'></a><a href='#L145'>145</a>
+<a name='L146'></a><a href='#L146'>146</a>
+<a name='L147'></a><a href='#L147'>147</a>
+<a name='L148'></a><a href='#L148'>148</a>
+<a name='L149'></a><a href='#L149'>149</a>
+<a name='L150'></a><a href='#L150'>150</a></td><td class="line-coverage quiet"><span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js"><span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" ><span class="branch-0 cbranch-no" title="branch not covered" >import { useCallback, useEffect, useRef, useState } from 'react';</span></span></span>
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { request } from '@/lib/api';
+import { getScanPhoto, releaseScanPhoto, type ScanItem, type ScanPhotoSource } from '@/lib/scan-api';
+import { loadTreeTimeline, scanDetailFromTimeline, type TreeTimelinePage } from '@/lib/tree-timeline';
+import { rescanDestination } from '@/lib/tree-rescan';
+&nbsp;
+type Trend = 'IMPROVING' | 'STABLE' | 'WORSENING';
+type ProgressItem = { id: string; previous_scan_id: string; current_scan_id: string; trend: Trend; created_at: string };
+&nbsp;
+<span class="cstat-no" title="statement not covered" >const TREND_LABEL: Record&lt;Trend, string&gt; = {</span>
+<span class="cstat-no" title="statement not covered" >  IMPROVING: 'Membaik',</span>
+<span class="cstat-no" title="statement not covered" >  STABLE: 'Tetap',</span>
+<span class="cstat-no" title="statement not covered" >  WORSENING: 'Memburuk',</span>
+<span class="cstat-no" title="statement not covered" >};</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >const TREND_COLOR: Record&lt;Trend, string&gt; = {</span>
+<span class="cstat-no" title="statement not covered" >  IMPROVING: '#1B5E20',</span>
+<span class="cstat-no" title="statement not covered" >  STABLE: '#5C5C5C',</span>
+<span class="cstat-no" title="statement not covered" >  WORSENING: '#B3261E',</span>
+<span class="cstat-no" title="statement not covered" >};</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >function TrendBadge({ trend }: { trend: Trend }) {</span>
+<span class="cstat-no" title="statement not covered" >  return &lt;View style={[styles.trendBadge, { borderColor: TREND_COLOR[trend] }]}&gt;</span>
+<span class="cstat-no" title="statement not covered" >    &lt;Text style={[styles.trendText, { color: TREND_COLOR[trend] }]}&gt;{`Perubahan: ${TREND_LABEL[trend]}`}&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >  &lt;/View&gt;;</span>
+<span class="cstat-no" title="statement not covered" >}</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >function TimelinePhoto({ item, number, trend, onOpen }: { item: ScanItem; number: number; trend?: Trend; onOpen: () =&gt; void }) {</span>
+<span class="cstat-no" title="statement not covered" >  const [photo, setPhoto] = useState&lt;ScanPhotoSource | null&gt;(null);</span>
+<span class="cstat-no" title="statement not covered" >  const [failed, setFailed] = useState(false);</span>
+<span class="cstat-no" title="statement not covered" >  useEffect(() =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >    let active = true;</span>
+<span class="cstat-no" title="statement not covered" >    let acquired: ScanPhotoSource | null = null;</span>
+<span class="cstat-no" title="statement not covered" >    getScanPhoto(item.id).then(value =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >      if (!active) { releaseScanPhoto(value); return; }</span>
+<span class="cstat-no" title="statement not covered" >      acquired = value;</span>
+<span class="cstat-no" title="statement not covered" >      setPhoto(value);</span>
+<span class="cstat-no" title="statement not covered" >    }).catch(() =&gt; { if (active) setFailed(true); });</span>
+<span class="cstat-no" title="statement not covered" >    return () =&gt; { active = false; if (acquired) releaseScanPhoto(acquired); };</span>
+<span class="cstat-no" title="statement not covered" >  }, [item.id]);</span>
+<span class="cstat-no" title="statement not covered" >  return &lt;View style={styles.card}&gt;</span>
+<span class="cstat-no" title="statement not covered" >    &lt;Text style={styles.date}&gt;Foto {number}&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >    {photo ? &lt;Image source={photo} style={styles.photo} accessibilityLabel="Foto scan" /&gt; : &lt;View style={styles.placeholder}&gt;{failed ? &lt;Text&gt;Foto tidak tersedia&lt;/Text&gt; : &lt;ActivityIndicator /&gt;}&lt;/View&gt;}</span>
+<span class="cstat-no" title="statement not covered" >    &lt;Text style={styles.date}&gt;{new Date(item.scanned_at).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Makassar' })} WITA&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >    {trend ? &lt;TrendBadge trend={trend} /&gt; : null}</span>
+<span class="cstat-no" title="statement not covered" >    &lt;Pressable accessibilityRole="button" onPress={onOpen} style={styles.actionTarget}&gt;&lt;Text style={styles.link}&gt;Lihat detail scan&lt;/Text&gt;&lt;/Pressable&gt;</span>
+<span class="cstat-no" title="statement not covered" >  &lt;/View&gt;;</span>
+<span class="cstat-no" title="statement not covered" >}</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >export default function TreeTimelineScreen() {</span>
+<span class="cstat-no" title="statement not covered" >  const { id, from } = useLocalSearchParams&lt;{ id?: string; from?: string }&gt;();</span>
+<span class="cstat-no" title="statement not covered" >  const [result, setResult] = useState&lt;TreeTimelinePage | null&gt;(null);</span>
+<span class="cstat-no" title="statement not covered" >  const [error, setError] = useState('');</span>
+<span class="cstat-no" title="statement not covered" >  const [loading, setLoading] = useState(false);</span>
+<span class="cstat-no" title="statement not covered" >  const [reload, setReload] = useState(0);</span>
+<span class="cstat-no" title="statement not covered" >  const current = useRef&lt;{ id: string | undefined; active: boolean; paging: boolean } | null&gt;(null);</span>
+<span class="cstat-no" title="statement not covered" >  const [order, setOrder] = useState&lt;'oldest' | 'newest'&gt;('oldest');</span>
+<span class="cstat-no" title="statement not covered" >  const [trends, setTrends] = useState&lt;Record&lt;string, Trend&gt;&gt;({});</span>
+<span class="cstat-no" title="statement not covered" >  useEffect(() =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >    let active = true;</span>
+<span class="cstat-no" title="statement not covered" >    if (!id) {</span>
+      // Defer so the reset does not run synchronously inside the effect.
+<span class="cstat-no" title="statement not covered" >      const timer = setTimeout(() =&gt; { if (active) setTrends({}); }, 0);</span>
+<span class="cstat-no" title="statement not covered" >      return () =&gt; { active = false; clearTimeout(timer); };</span>
+<span class="cstat-no" title="statement not covered" >    }</span>
+    // Trend pairs come from the server; a missing pair simply shows no badge.
+<span class="cstat-no" title="statement not covered" >    request&lt;{ items: ProgressItem[] }&gt;(`/trees/${encodeURIComponent(id)}/progress`)</span>
+<span class="cstat-no" title="statement not covered" >      .then(value =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >        if (!active) return;</span>
+<span class="cstat-no" title="statement not covered" >        const map: Record&lt;string, Trend&gt; = {};</span>
+<span class="cstat-no" title="statement not covered" >        for (const row of value.items) map[row.current_scan_id] = row.trend;</span>
+<span class="cstat-no" title="statement not covered" >        setTrends(map);</span>
+<span class="cstat-no" title="statement not covered" >      })</span>
+<span class="cstat-no" title="statement not covered" >      .catch(() =&gt; { if (active) setTrends({}); });</span>
+<span class="cstat-no" title="statement not covered" >    return () =&gt; { active = false; };</span>
+<span class="cstat-no" title="statement not covered" >  }, [id]);</span>
+<span class="cstat-no" title="statement not covered" >  const changeOrder = (next: 'oldest' | 'newest') =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >    if (next === order) return;</span>
+<span class="cstat-no" title="statement not covered" >    if (current.current) current.current.active = false;</span>
+<span class="cstat-no" title="statement not covered" >    setResult(null); setError(''); setLoading(true); setOrder(next);</span>
+<span class="cstat-no" title="statement not covered" >  };</span>
+<span class="cstat-no" title="statement not covered" >  useFocusEffect(useCallback(() =&gt; {</span>
+    void reload;
+<span class="cstat-no" title="statement not covered" >    const session = { id, active: true, paging: false };</span>
+<span class="cstat-no" title="statement not covered" >    current.current = session;</span>
+<span class="cstat-no" title="statement not covered" >    setResult(null); setError(''); setLoading(false);</span>
+<span class="cstat-no" title="statement not covered" >    if (!id) { setError('ID pohon tidak ditemukan.'); return () =&gt; { session.active = false; }; }</span>
+<span class="cstat-no" title="statement not covered" >    setLoading(true);</span>
+<span class="cstat-no" title="statement not covered" >    loadTreeTimeline(path =&gt; request&lt;TreeTimelinePage&gt;(path), id, null, order)</span>
+<span class="cstat-no" title="statement not covered" >      .then(value =&gt; { if (session.active) setResult(value); })</span>
+<span class="cstat-no" title="statement not covered" >      .catch(() =&gt; { if (session.active) setError('Timeline tidak dapat dimuat. Pastikan akun PRO dan koneksi tersedia.'); })</span>
+<span class="cstat-no" title="statement not covered" >      .finally(() =&gt; { if (session.active) setLoading(false); });</span>
+<span class="cstat-no" title="statement not covered" >    return () =&gt; { session.active = false; };</span>
+<span class="cstat-no" title="statement not covered" >  }, [id, reload, order]));</span>
+<span class="cstat-no" title="statement not covered" >  const more = async () =&gt; {</span>
+<span class="cstat-no" title="statement not covered" >    const session = current.current;</span>
+<span class="cstat-no" title="statement not covered" >    if (!id || !result?.next_cursor || loading || !session?.active || session.id !== id || session.paging) return;</span>
+<span class="cstat-no" title="statement not covered" >    session.paging = true;</span>
+<span class="cstat-no" title="statement not covered" >    setLoading(true); setError('');</span>
+<span class="cstat-no" title="statement not covered" >    try {</span>
+<span class="cstat-no" title="statement not covered" >      const next = await loadTreeTimeline(path =&gt; request&lt;TreeTimelinePage&gt;(path), id, result.next_cursor, order);</span>
+<span class="cstat-no" title="statement not covered" >      if (session.active) setResult(previous =&gt; previous ? { ...next, items: [...previous.items, ...next.items] } : previous);</span>
+<span class="cstat-no" title="statement not covered" >    } catch { if (session.active) setError('Halaman berikutnya tidak dapat dimuat. Coba lagi.'); }</span>
+<span class="cstat-no" title="statement not covered" >    finally { session.paging = false; if (session.active) setLoading(false); }</span>
+<span class="cstat-no" title="statement not covered" >  };</span>
+<span class="cstat-no" title="statement not covered" >  return &lt;ScrollView contentContainerStyle={styles.screen}&gt;</span>
+<span class="cstat-no" title="statement not covered" >    &lt;Text style={styles.title}&gt;Progress pohon&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >    &lt;Text style={styles.intro}&gt;Foto scan yang terhubung ke pohon ini, {order === 'oldest' ? 'dari yang paling awal' : 'mulai dengan foto terbaru'}. Label perubahan dibandingkan dengan pemeriksaan sebelumnya pada pohon yang sama.&lt;/Text&gt;</span>
+<span class="cstat-no" title="statement not covered" >    &lt;View style={styles.orderRow}&gt;</span>
+<span class="cstat-no" title="statement not covered" >      &lt;Pressable accessibilityRole="button" accessibilityState={{ selected: order === 'oldest' }} onPress={() =&gt; changeOrder('oldest')} style={[styles.orderButton, order === 'oldest' &amp;&amp; styles.orderSelected]}&gt;&lt;Text style={styles.orderText}&gt;Terlama dahulu&lt;/Text&gt;&lt;/Pressable&gt;</span>
+<span class="cstat-no" title="statement not covered" >      &lt;Pressable accessibilityRole="button" accessibilityState={{ selected: order === 'newest' }} onPress={() =&gt; changeOrder('newest')} style={[styles.orderButton, order === 'newest' &amp;&amp; styles.orderSelected]}&gt;&lt;Text style={styles.orderText}&gt;Terbaru dahulu&lt;/Text&gt;&lt;/Pressable&gt;</span>
+<span class="cstat-no" title="statement not covered" >    &lt;/View&gt;</span>
+<span class="cstat-no" title="statement not covered" >    {id &amp;&amp; &lt;Pressable accessibilityRole="button" onPress={() =&gt; router.navigate(rescanDestination(id))} style={styles.actionTarget}&gt;&lt;Text style={styles.link}&gt;Foto ulang pohon&lt;/Text&gt;&lt;/Pressable&gt;}</span>
+<span class="cstat-no" title="statement not covered" >    {result &amp;&amp; result.total === 1 &amp;&amp; &lt;Text style={styles.intro}&gt;Belum ada progress. Foto ulang pohon untuk memantau perkembangannya.&lt;/Text&gt;}</span>
+<span class="cstat-no" title="statement not covered" >    {result &amp;&amp; &lt;Text style={styles.intro}&gt;Menampilkan {result.items.length} dari {result.total} foto.&lt;/Text&gt;}</span>
+<span class="cstat-no" title="statement not covered" >    {result?.items.map((item, index) =&gt; &lt;TimelinePhoto</span>
+<span class="cstat-no" title="statement not covered" >      key={item.id}</span>
+<span class="cstat-no" title="statement not covered" >      item={item}</span>
+<span class="cstat-no" title="statement not covered" >      number={index + 1}</span>
+<span class="cstat-no" title="statement not covered" >      trend={trends[item.id]}</span>
+      // The photo we came from is already on the stack: going back collapses the
+      // cycle instead of pushing a second detail screen.
+<span class="cstat-no" title="statement not covered" >      onOpen={() =&gt; { if (from &amp;&amp; item.id === from) router.back(); else router.push(scanDetailFromTimeline(item.id)); }}</span>
+<span class="cstat-no" title="statement not covered" >    /&gt;)}</span>
+<span class="cstat-no" title="statement not covered" >    {result &amp;&amp; result.items.length === 0 &amp;&amp; &lt;Text style={styles.intro}&gt;Belum ada scan untuk pohon ini.&lt;/Text&gt;}</span>
+<span class="cstat-no" title="statement not covered" >    {!!error &amp;&amp; &lt;Text accessibilityRole="alert" style={styles.intro}&gt;{error}&lt;/Text&gt;}</span>
+<span class="cstat-no" title="statement not covered" >    {loading &amp;&amp; &lt;ActivityIndicator /&gt;}</span>
+<span class="cstat-no" title="statement not covered" >    {!loading &amp;&amp; !result &amp;&amp; !!id &amp;&amp; &lt;Pressable accessibilityRole="button" onPress={() =&gt; setReload(value =&gt; value + 1)} style={styles.actionTarget}&gt;&lt;Text style={styles.link}&gt;Coba lagi&lt;/Text&gt;&lt;/Pressable&gt;}</span>
+<span class="cstat-no" title="statement not covered" >    {!loading &amp;&amp; result?.has_more &amp;&amp; &lt;Pressable accessibilityRole="button" onPress={() =&gt; { void more(); }} style={styles.actionTarget}&gt;&lt;Text style={styles.link}&gt;Muat lebih banyak&lt;/Text&gt;&lt;/Pressable&gt;}</span>
+<span class="cstat-no" title="statement not covered" >  &lt;/ScrollView&gt;;</span>
+<span class="cstat-no" title="statement not covered" >}</span>
+&nbsp;
+<span class="cstat-no" title="statement not covered" >const styles = StyleSheet.create({ actionTarget: { minWidth: 48, minHeight: 48, justifyContent: 'center' },</span>
+<span class="cstat-no" title="statement not covered" >  screen: { padding: 20, gap: 16, backgroundColor: '#F5F5F5', flexGrow: 1 },</span>
+<span class="cstat-no" title="statement not covered" >  title: { fontSize: 22, fontWeight: '800', color: '#173D27' },</span>
+<span class="cstat-no" title="statement not covered" >  intro: { fontSize: 15, lineHeight: 22, color: '#424242' },</span>
+<span class="cstat-no" title="statement not covered" >  orderRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },</span>
+<span class="cstat-no" title="statement not covered" >  orderButton: { minHeight: 48, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1, borderColor: '#1B5E20', borderRadius: 8 },</span>
+<span class="cstat-no" title="statement not covered" >  orderSelected: { backgroundColor: '#C8E6C9', borderWidth: 2 },</span>
+<span class="cstat-no" title="statement not covered" >  orderText: { color: '#173D27', fontWeight: '700' },</span>
+<span class="cstat-no" title="statement not covered" >  card: { padding: 12, backgroundColor: 'white', borderRadius: 12, gap: 10 },</span>
+<span class="cstat-no" title="statement not covered" >  photo: { width: '100%', height: 220, borderRadius: 8 },</span>
+<span class="cstat-no" title="statement not covered" >  placeholder: { height: 220, justifyContent: 'center', alignItems: 'center', backgroundColor: '#E8F5E9' },</span>
+<span class="cstat-no" title="statement not covered" >  date: { color: '#424242' }, link: { color: '#1B5E20', fontWeight: '700', paddingVertical: 12 },</span>
+<span class="cstat-no" title="statement not covered" >  trendBadge: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },</span>
+<span class="cstat-no" title="statement not covered" >  trendText: { fontSize: 13, fontWeight: '700' },</span>
+<span class="cstat-no" title="statement not covered" >});</span>
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-12-14T09:35:41.500Z
+            </div>
+        <script src="../../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../../sorter.js"></script>
+        <script src="../../block-navigation.js"></script>
+    </body>
+</html>
+    

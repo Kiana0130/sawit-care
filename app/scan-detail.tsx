@@ -19,6 +19,7 @@ import { visibleCachedScan } from '@/lib/offline-history-window';
 import { SymbolView } from 'expo-symbols';
 
 import { ScanApiError, getScanDetail, getScanPhoto, releaseScanPhoto, type ScanPhotoSource } from '@/lib/scan-api';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 const PRIMARY = '#1B5E20';
 
@@ -42,6 +43,7 @@ export default function ScanDetailScreen() {
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState('');
   const { ref: scrollRef, scrollToInput } = useKeyboardScroll();
+const bottomInset = useBottomInset();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [notice, setNotice] = useState('');
@@ -171,7 +173,7 @@ export default function ScanDetailScreen() {
   if (readOnly && (!user || cacheOwner !== userId || !cachedAt || !visibleCachedScan(item, user, cachedAt))) return <View style={styles.state}><Text style={styles.title}>Detail tidak tersedia</Text><Text style={styles.text}>Riwayat berada di luar batas offline atau jam perangkat berubah.</Text></View>;
 
   const date = new Date(item.scanned_at).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Makassar' });
-  if (readOnly) return <ScrollView contentContainerStyle={styles.screen}>
+  if (readOnly) return <ScrollView contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]}>
     <Text style={styles.title}>Detail riwayat offline</Text>
     <Text style={styles.body}>Mode offline: hanya baca. Foto tidak disimpan dan tidak tersedia tanpa koneksi.</Text>
     {cachedAt ? <Text style={styles.meta}>{`Data tersimpan ${cacheTimeWita(cachedAt)}`}</Text> : null}
@@ -184,7 +186,7 @@ export default function ScanDetailScreen() {
     // already resizes (softwareKeyboardLayoutMode=resize), so adding padding
     // there double-shifted the form. The scroll-on-focus below covers Android.
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView ref={scrollRef} contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView ref={scrollRef} contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       {photo ? <Image source={photo} style={styles.photo} resizeMode="cover" /> : <View style={styles.photoPlaceholder}><SymbolView name={{ ios: 'leaf', android: 'eco', web: 'eco' }} tintColor="#9E9E9E" size={50} /><Text style={styles.text}>Foto tidak tersedia</Text></View>}
       <View style={styles.pending}><SymbolView name={{ ios: 'leaf', android: 'eco', web: 'eco' }} tintColor={PRIMARY} size={24} /><Text style={styles.pendingTitle}>{resultLabel(item)}</Text></View>
       {item.disease ? <Text style={styles.body}>{`Kategori: ${item.category ?? 'tidak diketahui'}. Keyakinan model ${item.confidence?.toFixed(1) ?? '—'}%.`}</Text> : <Text style={styles.body}>Tingkat keyakinan model di bawah 75% atau model tidak tersedia, sehingga hasil belum dapat dipastikan. Ambil foto ulang dengan pencahayaan lebih baik atau konsultasikan dengan tenaga ahli.</Text>}

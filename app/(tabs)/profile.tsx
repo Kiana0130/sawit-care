@@ -8,12 +8,14 @@ import { showConfirm, showMessage } from '@/lib/feedback';
 import { validatePasswordChange, validateProfileFields } from '@/lib/profile-validation';
 import { useAuth } from '@/providers/auth-provider';
 import { useKeyboardScroll } from '@/lib/use-keyboard-scroll';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 type Form = 'profile' | 'password' | 'delete' | null;
 
 export default function ProfileScreen() {
   const { changePassword, deleteAccount, logout, refreshProfile, updateProfile, user } = useAuth();
   const { ref: scrollRef, scrollToInput } = useKeyboardScroll();
+const bottomInset = useBottomInset();
   const [form, setForm] = useState<Form>(null);
   const [name, setName] = useState('');
 
@@ -41,6 +43,9 @@ export default function ProfileScreen() {
     setVisible({ current: false, next: false, confirmation: false });
     setCurrentPassword(''); setNewPassword(''); setConfirmation('');
     setError(''); setFieldErrors({}); setSuccess(''); setForm(next);
+    // The form renders at the bottom of a long screen, so it opened off-screen and
+    // looked like nothing happened. Bring it into view once it has mounted.
+    if (next) setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
   };
   const save = async () => {
     if (!user || !form || busy) return;
@@ -83,7 +88,7 @@ export default function ProfileScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView ref={scrollRef} contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <Text style={styles.heading}>Profil Saya</Text>
         <Text style={styles.subheading}>Kelola informasi dan keamanan akun Anda</Text>
         <View style={styles.hero}>

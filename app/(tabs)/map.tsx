@@ -15,6 +15,7 @@ import TreeMap from '@/components/tree-map';
 import MainMapLocation from '@/components/main-map-location';
 import TreeCoordinatePicker from '@/components/tree-coordinate-picker';
 import { useAuth } from '@/providers/auth-provider';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 const manager = createTreeManager(request);
 const emptyPage: TreePage = { items: [], page: 1, page_size: 20, total: 0, has_more: false };
@@ -27,6 +28,7 @@ export default function MapScreen() {
 }
 
 function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
+  const bottomInset = useBottomInset();
   const { ref: scrollRef, scrollToInput } = useKeyboardScroll();
   const [accessDenied, setAccessDenied] = useState(false);
   const [data, setData] = useState<TreePage>(emptyPage);
@@ -123,7 +125,7 @@ function ProMap({ userId, offline }: { userId: string; offline: boolean }) {
   // keyboard, so padding there double-shifted the form. Scrolling on focus is
   // what actually keeps the "Nama pohon" field visible on Android.
   return <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-  <ScrollView ref={scrollRef} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+  <ScrollView ref={scrollRef} contentContainerStyle={[styles.container, { paddingBottom: bottomInset }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
     <Text style={styles.title}>Kelola Pohon</Text>
     <Text style={styles.body}>Pohon yang ditandai dari riwayat scan ditampilkan di sini.</Text>
     <Text style={styles.heading}>Peta pohon</Text>

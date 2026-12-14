@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { openUserGuide } from '../lib/user-guide-core';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 const guideModule = require('../docs/panduan-pengguna.pdf');
 
@@ -18,6 +19,7 @@ const questions = [
 ];
 
 export default function HelpScreen() {
+  const bottomInset = useBottomInset();
   const [busy, setBusy] = useState(false);
   const [guideError, setGuideError] = useState('');
 
@@ -49,7 +51,7 @@ export default function HelpScreen() {
     }
   }
 
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+  return <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}>
     <Text accessibilityRole="header" style={styles.heading}>Bantuan dan pertanyaan umum</Text>
     <Text style={styles.intro}>Panduan singkat menggunakan Sawit Care.</Text>
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={handleGuide} style={styles.guideButton}>

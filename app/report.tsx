@@ -7,8 +7,10 @@ import { exportReport } from '@/lib/report';
 import { isValidReportRange } from '@/lib/report-dates';
 import { reportErrorMessage } from '@/lib/report-errors';
 import { useAuth } from '@/providers/auth-provider';
+import { useBottomInset } from '@/lib/use-bottom-inset';
 
 export default function ReportScreen() {
+  const bottomInset = useBottomInset();
   const { user } = useAuth();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
@@ -29,7 +31,7 @@ export default function ReportScreen() {
       else setMessage('Gagal mengekspor laporan. Periksa koneksi dan folder tujuan; file sebagian mungkin tertinggal di folder tersebut.');
     } finally { busyRef.current = false; setBusy(false); }
   };
-  return <ScrollView contentContainerStyle={styles.screen}>
+  return <ScrollView contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]}>
     <Text style={styles.title}>Ekspor Laporan PDF</Text>
     {user?.plan !== 'pro' ? <><Text style={styles.text}>Ekspor laporan tersedia untuk pengguna PRO.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/payments')} style={styles.actionTarget}><Text style={styles.link}>Lihat paket PRO</Text></Pressable></> : <>
       <Text style={styles.text}>Pilih rentang tanggal WITA. Kedua tanggal termasuk dalam laporan. Laporan dibuat dari data terbaru di server, sehingga membutuhkan koneksi internet.</Text>

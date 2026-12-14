@@ -42,6 +42,20 @@ def serialize(tree: Tree) -> dict:
     return {'id': str(tree.id), 'name': tree.name, 'latitude': float(tree.latitude), 'longitude': float(tree.longitude)}
 
 
+def _same_coordinate(stored: float, supplied: float) -> bool:
+    """Compare a stored Numeric(9,6) value with the float the client sent.
+
+    The column round-trips through Decimal, and a value such as 120.2 is not
+    exactly representable as a float, so `Decimal('120.200000') != 120.2`. A
+    plain tuple comparison therefore rejected every idempotent replay with
+    DUPLICATE_REQUEST instead of returning the tree that already existed.
+    """
+    try:
+        return abs(float(stored) - float(supplied)) <= 1e-6
+    except (TypeError, ValueError):
+        return False
+
+
 @router.post('', status_code=201)
 async def create_tree(data: TreeCreate, user: User = Depends(require_pro), session: AsyncSession = Depends(get_db)):
     values = data.model_dump(exclude_none=True)
@@ -63,7 +77,9 @@ async def create_tree(data: TreeCreate, user: User = Depends(require_pro), sessi
         if data.id is None:
             raise
         existing = await session.scalar(select(Tree).where(Tree.id == data.id, Tree.user_id == user_id))
-        if existing is None or (existing.name, existing.latitude, existing.longitude) != (data.name, data.latitude, data.longitude):
+        if existing is None or existing.name != data.name \
+                or not _same_coordinate(existing.latitude, data.latitude) \
+                or not _same_coordinate(existing.longitude, data.longitude):
             raise HTTPException(status_code=409, detail='DUPLICATE_REQUEST')
         return serialize(existing)
     await session.refresh(tree)

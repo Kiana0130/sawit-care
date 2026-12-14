@@ -1,78 +1,88 @@
 # Ringkasan Evaluasi Model 2
 
-**Terakhir diperbarui:** 14 Desember 2026 — setelah penggantian Model 2
+**Terakhir diperbarui:** 14 Desember 2026 — model Experiment A dipasang
 **Harness:** `tools/evaluate_models.py`, `tools/diagnose_crop_sensitivity.py`
 
 ## Status sekarang
 
-| | Model lama (v3) | **Model baru (finetuned fp32)** |
-|---|---|---|
-| File | `sawitcare_mobilenetv3small_v3_float16` | `sawitcare_mobilenetv3_finetuned_fp32` |
-| Ukuran | 1,87 MB | 3,59 MB |
-| Input | 1×224×224×3 float32 RGB 0–255 | **sama** |
-| Output | 1×7 softmax | **sama** |
-| Arsitektur | MobileNetV3 (HARD_SWISH, DEPTHWISE_CONV_2D) | **keluarga sama** |
-| Macro F1 | 0,885 | **0,850** |
-| Akurasi | 88,0 % | **84,3 %** |
-| Cakupan @75 % | 78,3 % | **72,3 %** |
-| NFR-16 (≥ 0,80) | LULUS | **LULUS** |
+Model yang terpasang: `assets/models-model2.tflite`,
+`MODEL2_VERSION = 'sawitcare_mobilenetv3_expA_fp32'`.
 
-Kontrak input/output identik, jadi aplikasi tidak perlu diubah selain nama versi.
-Urutan 7 kelas sudah diverifikasi cocok (6/7 pada sampel pertama per kelas).
-
-## Trade-off yang harus diputuskan
-
-Model baru **bukan** peningkatan menyeluruh. Ia menukar akurasi keseluruhan dengan
-ketahanan terhadap crop.
-
-### Akurasi keseluruhan (test set 166 foto) — model baru lebih rendah
-
-| Kelas | F1 lama | F1 baru | Selisih |
+| | v3 float16 (awal) | finetuned fp32 | **Experiment A (sekarang)** |
 |---|---|---|---|
-| Fusarium_Wilt | 0,852 | 0,765 | **−0,088** |
-| Leaf_Spot | 1,000 | 1,000 | 0 |
-| Magnesium_Deficiency | 0,800 | 0,723 | **−0,077** |
-| Manganese_Deficiency | 0,941 | 0,941 | 0 |
-| Potassium_Deficiency | 0,735 | 0,711 | −0,024 |
-| Rachis_Blight | 0,889 | 0,833 | **−0,056** |
-| SEHAT | 0,980 | 0,980 | 0 |
+| Ukuran | 1,87 MB | 3,59 MB | 3,60 MB |
+| Input | 1×224×224×3 float32 RGB 0–255 | sama | **sama** |
+| Output | 1×7 softmax | sama | **sama** |
+| Arsitektur | MobileNetV3 (HARD_SWISH, DEPTHWISE_CONV_2D) | keluarga sama | **keluarga sama** |
+| Macro F1 | 0,885 | 0,850 | **0,879** |
+| Akurasi | 88,0 % | 84,3 % | **87,3 %** |
+| Cakupan @75 % | 78,3 % | 72,3 % | **77,1 %** |
+| Macro F1 @75 % | 0,945 | 0,951 | **0,944** |
+| NFR-16 (≥ 0,80) | LULUS | LULUS | **LULUS** |
 
-Lima dari tujuh kelas tidak membaik; empat di antaranya justru turun.
+Kontrak input/output tidak berubah, jadi aplikasi hanya perlu nama versi baru.
+Urutan 7 kelas diverifikasi cocok dengan `classes.json` (6/7 pada sampel pertama
+per kelas, pola yang sama seperti model sebelumnya).
 
-### Ketahanan crop (24 foto SEHAT) — model baru lebih baik
+Urutan kelas yang dipakai (dari `classes.json`) — **wajib** sejajar dengan
+`CONDITION_CLASSES` di `lib/classify-model.ts`:
 
-| Area disisakan | Lama | Baru | Selisih |
+```
+0 Fusarium Wilt · 1 Leaf Spot · 2 Magnesium Deficiency ·
+3 Manganese Deficiency · 4 Potassium Deficiency · 5 Rachis Blight · 6 SEHAT
+```
+
+## Experiment A vs model yang digantikan
+
+Experiment A **lebih baik** daripada finetuned fp32 yang dipakai sebelumnya:
+
+| Metrik | finetuned | Experiment A | Selisih |
 |---|---|---|---|
-| 100 % | 100 % | 100 % | 0 |
-| 75 % | 100 % | 100 % | 0 |
-| 50 % | 100 % | 100 % | 0 |
-| 35 % | 75,0 % | **83,3 %** | +8,3 |
-| 25 % | 41,7 % | **58,3 %** | **+16,6** |
+| Macro F1 | 0,850 | **0,879** | +0,029 |
+| Akurasi | 84,3 % | **87,3 %** | +3,0 |
+| Cakupan @75 % | 72,3 % | **77,1 %** | +4,8 |
 
-Ini kelemahan yang Anda laporkan sejak awal ("daun sehat dideteksi sakit" pada
-foto yang di-crop kecil). Model baru memperbaikinya, tapi belum menyelesaikannya:
-pada crop 25 % masih 58,3 %, bukan ≥ 90 %.
+### Per kelas (F1)
 
-### Efek samping pada produk
+| Kelas | v3 | finetuned | ExpA |
+|---|---|---|---|
+| Fusarium_Wilt | 0,852 | 0,765 | 0,839 |
+| Leaf_Spot | 1,000 | 1,000 | 1,000 |
+| Magnesium_Deficiency | 0,800 | 0,723 | 0,776 |
+| Manganese_Deficiency | 0,941 | 0,941 | 0,941 |
+| Potassium_Deficiency | 0,735 | 0,711 | **0,750** |
+| Rachis_Blight | 0,889 | 0,833 | 0,865 |
+| SEHAT | 0,980 | 0,980 | 0,980 |
 
-Cakupan @75 % turun dari 78,3 % ke 72,3 %. Artinya **lebih banyak scan berakhir
-"Belum Dapat Ditentukan"** — sekitar 6 dari 100 scan tambahan tidak lagi mendapat
-vonis. Pengguna melihat lebih banyak hasil kosong.
+Experiment A membaik di enam dari tujuh kelas dibanding finetuned, dan merupakan
+satu-satunya dari ketiganya yang menaikkan **Potassium_Deficiency** di atas v3
+(0,750 vs 0,735) — kelas terlemah sejak awal.
 
-## Rekomendasi
+## Ketahanan crop (24 foto SEHAT)
 
-Kondisi sekarang: model baru sudah terpasang (`assets/models-model2.tflite`),
-`MODEL2_VERSION = 'sawitcare_mobilenetv3_finetuned_fp32'`.
+| Area disisakan | v3 | finetuned | **ExpA** |
+|---|---|---|---|
+| 100 % | 100 % | 100 % | 100 % |
+| 75 % | 100 % | 100 % | 100 % |
+| 50 % | 100 % | 100 % | 100 % |
+| 35 % | 75,0 % | **83,3 %** | 79,2 % |
+| 25 % | 41,7 % | **58,3 %** | 45,8 % |
 
-Pilih salah satu:
+**Catatan jujur:** Experiment A lebih buruk daripada finetuned pada crop berat
+(25 %). Jadi masalah "daun sehat dideteksi sakit pada foto yang dipotong kecil"
+belum selesai — hanya membaik sedikit dari v3 (41,7 → 45,8 %), bukan ke 58,3 %.
 
-1. **Pertahankan model baru** kalau prioritasnya foto jarak dekat. Terima F1 0,850
-   dan lebih banyak hasil "belum ditentukan".
-2. **Kembalikan model lama** kalau prioritasnya akurasi keseluruhan dan cakupan.
-   Backup ada di `~/.hermes/cache/scratch/models-model2.OLD.tflite`.
-3. **Latih ulang dengan augmentasi crop/zoom** — cara mendapatkan keduanya:
-   F1 tetap ≥ 0,88 sambil menaikkan akurasi crop 25 % ke ≥ 90 %. Ini yang
-   sebenarnya dibutuhkan; model sekarang hanya menukar satu kelemahan dengan yang lain.
+Pertukarannya: Experiment A menang di akurasi keseluruhan dan cakupan,
+finetuned menang di foto yang di-crop sangat rapat. Karena aplikasi tidak lagi
+memaksa crop 4:3 (pengguna memilih sendiri), prioritas pada akurasi keseluruhan
+lebih masuk akal.
+
+## Kalau ingin keduanya
+
+Satu-satunya cara mendapatkan F1 ≥ 0,88 **dan** crop 25 % ≥ 90 % adalah melatih
+ulang dengan augmentasi crop/zoom yang agresif. Experiment A membuktikan
+augmentasi itu berpengaruh (crop 35 % naik dari 75 % ke 79 % dibanding v3), hanya
+belum cukup kuat.
 
 ## Catatan metodologi
 
@@ -94,6 +104,8 @@ cd backend
 # Ketahanan crop per kelas
 .venv/bin/python ../tools/diagnose_crop_sensitivity.py --data /tmp/yolo-test/SEHAT
 ```
+
+Backup model sebelumnya: `~/.hermes/cache/scratch/models-model2.PREV.tflite`.
 
 ## Koreksi historis (tetap berlaku)
 

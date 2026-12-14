@@ -1,101 +1,103 @@
-# Ringkasan Evaluasi Model — Koreksi
+# Ringkasan Evaluasi Model 2
 
-**Tanggal:** 14 Desember 2026
+**Terakhir diperbarui:** 14 Desember 2026 — setelah penggantian Model 2
 **Harness:** `tools/evaluate_models.py`, `tools/diagnose_crop_sensitivity.py`
 
-## Kesimpulan singkat
+## Status sekarang
 
-**Model LULUS NFR-16.** Macro F1 = **0,893** pada test set yang benar-benar terpisah
-dari data latih (ambang 0,80). Tidak perlu training ulang.
-
-Satu-satunya kelemahan nyata: **model peka terhadap crop berlebihan**. Foto daun
-sehat yang dipotong sangat kecil turun akurasinya dari 100% ke 42%. Itu penyebab
-laporan "daun sehat dideteksi sakit".
-
-## Koreksi penting
-
-Evaluasi sebelumnya memakai dataset yang **salah**:
-
-| Dataset | Isi | Dipakai untuk |
+| | Model lama (v3) | **Model baru (finetuned fp32)** |
 |---|---|---|
-| `penyakit daun pada kelapa sawit.v7i.yolov8` | 2.832 foto, 7 kelas, split train/valid/test | **data latih model — ini yang benar** |
-| `Image Dataset of Oil Palm Leaf Diseases` | 1.583 foto, hanya label Sehat/Sakit | bukan data latih, domain berbeda |
+| File | `sawitcare_mobilenetv3small_v3_float16` | `sawitcare_mobilenetv3_finetuned_fp32` |
+| Ukuran | 1,87 MB | 3,59 MB |
+| Input | 1×224×224×3 float32 RGB 0–255 | **sama** |
+| Output | 1×7 softmax | **sama** |
+| Arsitektur | MobileNetV3 (HARD_SWISH, DEPTHWISE_CONV_2D) | **keluarga sama** |
+| Macro F1 | 0,885 | **0,850** |
+| Akurasi | 88,0 % | **84,3 %** |
+| Cakupan @75 % | 78,3 % | **72,3 %** |
+| NFR-16 (≥ 0,80) | LULUS | **LULUS** |
 
-Evaluasi pada dataset kedua menghasilkan macro F1 0,357 dan recall SEHAT 0%.
-Angka itu **bukan** ukuran kualitas model, melainkan bukti bahwa model gagal pada
-foto close-up ekstrem (lihat bagian domain shift). Kesimpulan "SEHAT recall 0%"
-dari laporan sebelumnya **tidak berlaku** dan sudah dikoreksi.
+Kontrak input/output identik, jadi aplikasi tidak perlu diubah selain nama versi.
+Urutan 7 kelas sudah diverifikasi cocok (6/7 pada sampel pertama per kelas).
 
-## Hasil pada test set resmi
+## Trade-off yang harus diputuskan
 
-166 foto (satu dilewati karena label kosong), 7 kelas, **tidak ada satu pun file
-yang muncul di train atau valid**. Kelas diambil dari file `labels/*.txt`, bukan
-dari nama file.
+Model baru **bukan** peningkatan menyeluruh. Ia menukar akurasi keseluruhan dengan
+ketahanan terhadap crop.
 
-| Kelas | Precision | Recall | F1 | Support |
-|---|---|---|---|---|
-| Fusarium_Wilt | 83,9% | 86,7% | 0,852 | 30 |
-| Leaf_Spot | 100,0% | 100,0% | 1,000 | 18 |
-| Magnesium_Deficiency | 80,0% | 80,0% | 0,800 | 25 |
-| Manganese_Deficiency | 100,0% | 88,9% | 0,941 | 27 |
-| Potassium_Deficiency | 72,0% | 75,0% | 0,735 | 24 |
-| Rachis_Blight | 84,2% | 94,1% | 0,889 | 17 |
-| **SEHAT** | **100,0%** | **96,0%** | **0,980** | 25 |
+### Akurasi keseluruhan (test set 166 foto) — model baru lebih rendah
 
-- **Macro F1: 0,885** → LULUS NFR-16 (≥ 0,80)
-- **Akurasi: 88,0%**
-- Model 1 (validasi daun): recall **99,4%** (165/166) — hanya 1 foto salah ditolak
-- Cakupan pada ambang 75%: 78,3%
+| Kelas | F1 lama | F1 baru | Selisih |
+|---|---|---|---|
+| Fusarium_Wilt | 0,852 | 0,765 | **−0,088** |
+| Leaf_Spot | 1,000 | 1,000 | 0 |
+| Magnesium_Deficiency | 0,800 | 0,723 | **−0,077** |
+| Manganese_Deficiency | 0,941 | 0,941 | 0 |
+| Potassium_Deficiency | 0,735 | 0,711 | −0,024 |
+| Rachis_Blight | 0,889 | 0,833 | **−0,056** |
+| SEHAT | 0,980 | 0,980 | 0 |
 
-Kelas terlemah: **Potassium_Deficiency** (F1 0,735) — sering tertukar dengan
-Magnesium_Deficiency. Itu kemiripan gejala, bukan bug.
+Lima dari tujuh kelas tidak membaik; empat di antaranya justru turun.
 
-Menggunakan nama file sebagai label memberi angka hampir sama (macro F1 0,893);
-selisih kecil karena beberapa nama file tidak persis sama dengan anotasi.
+### Ketahanan crop (24 foto SEHAT) — model baru lebih baik
 
-## Kelemahan nyata: domain shift pada crop
+| Area disisakan | Lama | Baru | Selisih |
+|---|---|---|---|
+| 100 % | 100 % | 100 % | 0 |
+| 75 % | 100 % | 100 % | 0 |
+| 50 % | 100 % | 100 % | 0 |
+| 35 % | 75,0 % | **83,3 %** | +8,3 |
+| 25 % | 41,7 % | **58,3 %** | **+16,6** |
 
-24 foto SEHAT dari test set, dipotong dari tengah lalu diperbesar kembali:
+Ini kelemahan yang Anda laporkan sejak awal ("daun sehat dideteksi sakit" pada
+foto yang di-crop kecil). Model baru memperbaikinya, tapi belum menyelesaikannya:
+pada crop 25 % masih 58,3 %, bukan ≥ 90 %.
 
-| Area yang disisakan | SEHAT benar | Akurasi |
-|---|---|---|
-| 100% | 24/24 | 100,0% |
-| 75% | 24/24 | 100,0% |
-| 50% | 24/24 | 100,0% |
-| 35% | 18/24 | 75,0% |
-| 25% | 10/24 | **41,7%** |
+### Efek samping pada produk
 
-Model dilatih dengan pembingkaian **environmental** — pelepah utuh, latar alami,
-cahaya lapangan. Foto yang di-crop sampai hanya menyisakan tekstur permukaan daun
-berada di luar sebaran data latih, sehingga tebakannya acak.
-
-Ini menjelaskan laporan pengguna: foto daun sehat yang di-crop kecil terdeteksi
-sebagai Fusarium Wilt 88,4%. Bukan modelnya rusak, tetapi masukannya berbeda jauh
-dari data latih.
+Cakupan @75 % turun dari 78,3 % ke 72,3 %. Artinya **lebih banyak scan berakhir
+"Belum Dapat Ditentukan"** — sekitar 6 dari 100 scan tambahan tidak lagi mendapat
+vonis. Pengguna melihat lebih banyak hasil kosong.
 
 ## Rekomendasi
 
-1. **Jangan training ulang dari nol.** Model sudah memenuhi NFR-16. Training ulang
-   berisiko menurunkan performa yang sudah baik.
-2. **Perbaiki sisi pengguna/aplikasi** (paling murah): arahkan pemotretan dengan
-   bingkai normal — pelepah atau beberapa anak daun, bukan tekstur mikro. Pesan
-   petunjuk di layar scan sudah mengarah ke sana.
-3. **Kalau ingin tahan crop**, latih ulang **hanya dengan augmentasi
-   crop/zoom** dari model yang ada (fine-tune), lalu ukur lagi dengan harness ini.
-   Target: akurasi ≥90% pada crop 25%.
-4. **Simpan test set ini sebagai patokan.** `test/` dari zip YOLO tidak boleh
-   dipakai melatih, agar angkanya tetap jujur.
+Kondisi sekarang: model baru sudah terpasang (`assets/models-model2.tflite`),
+`MODEL2_VERSION = 'sawitcare_mobilenetv3_finetuned_fp32'`.
 
-## Cara mengulang pengukuran
+Pilih salah satu:
+
+1. **Pertahankan model baru** kalau prioritasnya foto jarak dekat. Terima F1 0,850
+   dan lebih banyak hasil "belum ditentukan".
+2. **Kembalikan model lama** kalau prioritasnya akurasi keseluruhan dan cakupan.
+   Backup ada di `~/.hermes/cache/scratch/models-model2.OLD.tflite`.
+3. **Latih ulang dengan augmentasi crop/zoom** — cara mendapatkan keduanya:
+   F1 tetap ≥ 0,88 sambil menaikkan akurasi crop 25 % ke ≥ 90 %. Ini yang
+   sebenarnya dibutuhkan; model sekarang hanya menukar satu kelemahan dengan yang lain.
+
+## Catatan metodologi
+
+- Test set: `test/` dari `penyakit daun pada kelapa sawit.v7i.yolov8` — 166 foto,
+  7 kelas, **tidak ada file yang muncul di train atau valid** (diverifikasi).
+- Kelas dibaca dari `labels/*.txt`, bukan nama file.
+- Preprocessing harness meniru aplikasi: resize 224×224 (tanpa jaga rasio),
+  JPEG round-trip, RGB 0–255 float32.
+- Ambang produksi 75 % (SRS 1.3.2), diterapkan server.
+- Model 1 (validasi daun): recall 99,4 % (165/166), tidak berubah.
+
+## Cara mengulang
 
 ```bash
-# Ekstrak dataset (sekali saja)
-unzip -oq "Documents/penyakit daun pada kelapa sawit.v7i.yolov8.zip" -d /tmp/yolo
-
-# Evaluasi langsung dari struktur YOLO — kelas dibaca dari labels/*.txt
 cd backend
-.venv/bin/python ../tools/evaluate_models.py --yolo --data /tmp/yolo/test --verbose
+# Evaluasi penuh (7 kelas, macro F1, cakupan@75)
+.venv/bin/python ../tools/evaluate_models.py --yolo --data /tmp/yolo/test
 
-# Uji kepekaan crop
-.venv/bin/python ../tools/diagnose_crop_sensitivity.py --data /tmp/yolo/test/SEHAT
+# Ketahanan crop per kelas
+.venv/bin/python ../tools/diagnose_crop_sensitivity.py --data /tmp/yolo-test/SEHAT
 ```
+
+## Koreksi historis (tetap berlaku)
+
+Evaluasi awal memakai dataset yang salah (`Image Dataset of Oil Palm Leaf Diseases`,
+1.583 foto biner, crop makro ekstrem) dan menghasilkan macro F1 0,357. Angka itu
+mengukur *domain shift*, bukan kemampuan model, dan **tidak berlaku** sebagai
+ukuran kualitas. Folder buktinya ada di `reports/domain-shift-macro-crops/`.

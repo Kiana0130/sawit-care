@@ -19,8 +19,15 @@ export const CONDITION_CLASSES = [
 export type ConditionClass = (typeof CONDITION_CLASSES)[number];
 export type ClassificationScores = Record<ConditionClass, number>;
 
-/** Stored with every scan (SDD 3.3.3 scans.model2_version). */
-export const MODEL2_VERSION = 'sawitcare_mobilenetv3small_v3_float16';
+/**
+ * Stored with every scan (SDD 3.3.3 scans.model2_version).
+ *
+ * Trained outside Roboflow (classification weights cannot be downloaded from
+ * Roboflow Custom Training) and exported to TFLite as float32. Same MobileNetV3
+ * family as before — the graph still uses HARD_SWISH and DEPTHWISE_CONV_2D — so
+ * the input contract is unchanged: 1x224x224x3 float32, RGB 0-255.
+ */
+export const MODEL2_VERSION = 'sawitcare_mobilenetv3_finetuned_fp32';
 
 // Model 1 (palm-leaf validation). Input 1x224x224x3 float32, RGB 0-255;
 // output 1x1 float32 sigmoid = probability of PALM_LEAF (assets/models-model1-classes.json).

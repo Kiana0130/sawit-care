@@ -32,8 +32,10 @@ ALLOWED_CONTENT_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_IMAGE_SIDE = 2048
 WITA = ZoneInfo("Asia/Makassar")
-# SRS 1.3.2: a class is only reported when the model reaches this confidence.
-CONFIDENCE_THRESHOLD = 75
+# A class is only reported when the model reaches this confidence. Lowered from 75
+# to 60 because field photos under plantation lighting often land in the 60-75 band
+# on an otherwise correct leaf, and 75 was rejecting valid results.
+CONFIDENCE_THRESHOLD = 60
 # SRS 1.3.4: the free plan allows this many scans per WITA day.
 FREE_DAILY_SCAN_LIMIT = 5
 

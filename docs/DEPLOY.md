@@ -155,7 +155,7 @@ Isinya:
 * **Cabut PRO** — langsung mencabut seluruh periode aktif.
 * **Scan terbaru** — status, kelas, **prediksi tertinggi walau di bawah ambang**,
   dan keyakinan. Kolom prediksi mentah inilah yang dipakai untuk mengukur
-  kualitas model dan menyetel ambang 75%.
+  kualitas model dan menyetel ambang 60%.
 
 Token tidak disimpan di halaman; hanya di `sessionStorage` browser.
 Kalau `ADMIN_TOKEN` kosong, seluruh console mengembalikan 404.

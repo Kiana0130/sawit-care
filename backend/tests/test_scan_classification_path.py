@@ -2,7 +2,7 @@
 
 Coverage showed lines 259-274 of app/api/scans.py unreached: every existing test
 uploaded a photo without `condition_code`, so the path the real app uses on every
-scan — send the on-device verdict, let the server apply the 75% threshold — had no
+scan — send the on-device verdict, let the server apply the confidence threshold — had no
 test at all.
 
 These cases walk each branch of that block:
@@ -76,10 +76,10 @@ async def test_classified_disease_scan_is_stored_as_sick(scan_user):
 
 @pytest.mark.asyncio
 async def test_scan_at_exactly_the_threshold_counts_as_determined(scan_user):
-    """The threshold is inclusive: 75.0 is a verdict, 74.9 is not."""
+    """The threshold is inclusive: 60.0 is a verdict, 59.9 is not."""
     _, token = scan_user
     await seed_condition("Leaf_Spot", "Bercak Daun")
-    response = await upload(token, condition_code="Leaf_Spot", confidence="75")
+    response = await upload(token, condition_code="Leaf_Spot", confidence="60")
     assert response.status_code == 201
     assert response.json()["status"] == "sick"
 
@@ -89,7 +89,7 @@ async def test_below_threshold_keeps_the_raw_score_but_hides_the_class(scan_user
     """NFR-7: never present a class the model was not confident about."""
     _, token = scan_user
     await seed_condition("Leaf_Spot", "Bercak Daun")
-    response = await upload(token, condition_code="Leaf_Spot", confidence="74.9")
+    response = await upload(token, condition_code="Leaf_Spot", confidence="59.9")
     assert response.status_code == 201
     body = response.json()
     assert body["status"] == "pending"
@@ -101,7 +101,7 @@ async def test_below_threshold_keeps_the_raw_score_but_hides_the_class(scan_user
         stored = await session.scalar(select(Scan).where(Scan.id == uuid.UUID(body["id"])))
         assert stored is not None
         assert stored.confidence is not None
-        assert float(stored.confidence) == 74.9
+        assert float(stored.confidence) == 59.9
         assert stored.top_condition_code == "Leaf_Spot"
 
 

@@ -190,7 +190,7 @@ const bottomInset = useBottomInset();
     <ScrollView ref={scrollRef} contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       {photo ? <Image source={photo} style={styles.photo} resizeMode="cover" /> : <View style={styles.photoPlaceholder}><SymbolView name={{ ios: 'leaf', android: 'eco', web: 'eco' }} tintColor="#9E9E9E" size={50} /><Text style={styles.text}>Foto tidak tersedia</Text></View>}
       <View style={styles.pending}><SymbolView name={{ ios: 'leaf', android: 'eco', web: 'eco' }} tintColor={PRIMARY} size={24} /><Text style={styles.pendingTitle}>{resultLabel(item)}</Text></View>
-      {item.disease ? <Text style={styles.body}>{`Kategori: ${item.category ?? 'tidak diketahui'}. Keyakinan model ${item.confidence?.toFixed(1) ?? '—'}%.`}</Text> : <Text style={styles.body}>Tingkat keyakinan model di bawah 75% atau model tidak tersedia, sehingga hasil belum dapat dipastikan. Ambil foto ulang dengan pencahayaan lebih baik atau konsultasikan dengan tenaga ahli.</Text>}
+      {item.disease ? <Text style={styles.body}>{`Kategori: ${item.category ?? 'tidak diketahui'}. Keyakinan model ${item.confidence?.toFixed(1) ?? '—'}%.`}</Text> : <Text style={styles.body}>Tingkat keyakinan model di bawah 60% atau model tidak tersedia, sehingga hasil belum dapat dipastikan. Ambil foto ulang dengan pencahayaan lebih baik atau konsultasikan dengan tenaga ahli.</Text>}
       {item.treatment ? <Text style={styles.body}>{`Saran tindak lanjut: ${item.treatment}`}</Text> : null}
       <Text style={styles.body}>Hasil ini hanya menggambarkan bagian daun yang difoto, bukan diagnosis seluruh pohon.</Text>
       <Text style={styles.meta}>Disimpan {date} WITA</Text>

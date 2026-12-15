@@ -305,7 +305,7 @@ td:last-child{white-space:nowrap}
         <option value="healthy">sehat</option><option value="pending">belum ditentukan</option></select></div>
       <button onclick="loadScans()">Muat scan terbaru</button>
     </div>
-    <p class="muted">Kolom "Top (mentah)" adalah prediksi tertinggi walau di bawah ambang 75% &mdash; dipakai untuk mengukur kualitas model.</p>
+    <p class="muted">Kolom "Top (mentah)" adalah prediksi tertinggi walau di bawah ambang 60% &mdash; dipakai untuk mengukur kualitas model.</p>
     <table><thead><tr><th>Waktu</th><th>Email</th><th>Status</th><th>Kelas</th><th>Top (mentah)</th><th>Keyakinan</th></tr></thead>
       <tbody id="scans"><tr><td colspan="6" class="muted">Belum dimuat.</td></tr></tbody></table>
   </div>

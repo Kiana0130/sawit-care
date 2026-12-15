@@ -15,7 +15,7 @@ tool yang benar-benar dijalankan.
 | Statement + branch coverage | `@vitest/coverage-v8` | modul murni `lib/` yang punya test |
 | Cyclomatic complexity | `radon cc` | fungsi backend |
 | Basis path testing | manual, dipandu `radon` | fungsi paling kompleks |
-| Data flow / boundary | manual | ambang 75%, kuota 5, jendela 7 hari |
+| Data flow / boundary | manual | ambang 60%, kuota 5, jendela 7 hari |
 
 Perintah reproduksi ada di bagian 8.
 

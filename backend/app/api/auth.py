@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
+import html
 import logging
 import secrets
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
@@ -173,19 +175,62 @@ _VERIFICATION_PAGE = """<!doctype html>
 h1{{font-size:22px;margin:0 0 12px}}p{{color:#425748;line-height:1.6}}</style></head>
 <body><h1>{title}</h1><p>{message}</p></body></html>"""
 
+# Plain substitution, not str.format: the page carries CSS and JavaScript braces,
+# and doubling every one of them just to interpolate a single token is how escaping
+# bugs get in. The token is HTML-escaped by the caller.
 _RESET_PAGE = """<!doctype html>
 <html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Atur ulang password Sawit Care</title>
-<style>body{{font-family:system-ui,sans-serif;background:#F5F8F4;color:#173D27;margin:0;padding:40px 24px;text-align:center}}
-h1{{font-size:22px;margin:0 0 12px}}p{{color:#425748;line-height:1.6}}
-a.btn{{display:inline-block;margin-top:20px;background:#206B38;color:#fff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:10px}}
-code{{display:block;word-break:break-all;background:#fff;border:1px solid #cdd9cd;border-radius:8px;padding:12px;margin-top:16px;font-size:12px;color:#425748}}</style></head>
-<body><h1>Atur ulang password</h1>
+<style>
+body{font-family:system-ui,sans-serif;background:#F5F8F4;color:#173D27;margin:0;padding:40px 24px;text-align:center}
+h1{font-size:22px;margin:0 0 12px}
+p{color:#425748;line-height:1.6}
+a.btn{display:inline-block;margin-top:20px;background:#206B38;color:#fff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:10px}
+button.copy{margin-top:12px;background:#fff;color:#206B38;border:1px solid #206B38;border-radius:10px;font-weight:700;padding:12px 20px;font-size:14px}
+input.token{display:block;width:100%;box-sizing:border-box;margin-top:16px;padding:12px;border:1px solid #cdd9cd;border-radius:8px;font-size:12px;color:#425748;text-align:center}
+.hint{font-size:12px;color:#6E8071}
+</style></head>
+<body>
+<h1>Atur ulang password</h1>
 <p>Buka aplikasi Sawit Care untuk membuat password baru. Tautan ini hanya dapat dipakai sekali.</p>
-<a class="btn" href="sawitcare://reset-password?token={token}">Buka aplikasi Sawit Care</a>
-<p>Kalau tombol di atas tidak berfungsi, salin kode berikut ke layar Atur Ulang Password di aplikasi:</p>
-<code>{token}</code></body></html>"""
+<a class="btn" id="deeplink" href="sawitcare://reset-password?token=__TOKEN_URL__">Buka aplikasi Sawit Care</a>
+<p class="hint"><a href="intent://reset-password?token=__TOKEN_URL__#Intent;scheme=sawitcare;package=com.kiana1.sawitcare;end">Tombol tidak berfungsi? Coba tautan Android ini</a></p>
+<button class="copy" type="button" id="copy">Salin Kode</button>
+<p class="hint">Kalau tombol di atas hanya membuka beranda aplikasi, salin kodenya lalu tempel di layar Atur Ulang Password.</p>
+<input class="token" id="token" readonly value="__TOKEN__" aria-label="Kode atur ulang password">
+<p class="hint" id="status" role="status"></p>
+<script>
+  // The full token lives in the input's value, which is also what the deep link
+  // above is built from; reading it back avoids re-embedding the token inside a
+  // JavaScript string, where quoting would have to be escaped.
+  document.getElementById('copy').addEventListener('click', function () {
+    var field = document.getElementById('token');
+    var status = document.getElementById('status');
+    field.focus();
+    field.select();
+    field.setSelectionRange(0, field.value.length);
+    var done = function () { status.textContent = 'Kode tersalin utuh. Tempel di aplikasi.'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(field.value).then(done, function () { document.execCommand('copy'); done(); });
+    } else {
+      document.execCommand('copy');
+      done();
+    }
+  });
+</script>
+</body></html>"""
+
+
+def _reset_page(token: str) -> str:
+    """Render the reset landing page with the token escaped for HTML and for a URL.
+
+    The token comes straight from the query string, so it is never trusted: an
+    unescaped value would let a crafted link inject markup into a page served
+    under the API's own domain.
+    """
+    safe_html = html.escape(token, quote=True)
+    return _RESET_PAGE.replace("__TOKEN_URL__", quote(token, safe="")).replace("__TOKEN__", safe_html)
 
 
 @router.get("/verify-email", response_class=HTMLResponse)
@@ -217,7 +262,7 @@ async def reset_password_link(token: str = Query(min_length=16, max_length=512))
     It only hands the token to the app; the password itself is typed on a screen
     the user can see, never in a mail-client browser window.
     """
-    page = _RESET_PAGE.format(token=token)
+    page = _reset_page(token)
     return HTMLResponse(page)
 
 

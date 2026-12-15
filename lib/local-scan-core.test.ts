@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_DAILY_LIMIT, mayDeleteLocalPhoto, remainingQuota, witaDate } from '@/lib/local-scan-core';
+import { FREE_DAILY_LIMIT, LOCAL_PHOTO_RETENTION, remainingQuota, witaDate } from '@/lib/local-scan-core';
 
 describe('witaDate', () => {
   it('uses the WITA calendar day, not the device timezone', () => {
@@ -30,19 +30,10 @@ describe('remainingQuota', () => {
   });
 });
 
-describe('mayDeleteLocalPhoto', () => {
-  it('only deletes after a confirmed upload and with the auto-delete policy', () => {
-    expect(mayDeleteLocalPhoto('UPLOADED', 'AUTO_DELETE')).toBe(true);
-  });
-
-  it('keeps the photo while the upload is unconfirmed', () => {
-    expect(mayDeleteLocalPhoto('NOT_UPLOADED', 'AUTO_DELETE')).toBe(false);
-    expect(mayDeleteLocalPhoto('UPLOADING', 'AUTO_DELETE')).toBe(false);
-    expect(mayDeleteLocalPhoto('FAILED', 'AUTO_DELETE')).toBe(false);
-  });
-
-  it('keeps the photo under any other retention policy', () => {
-    expect(mayDeleteLocalPhoto('UPLOADED', 'KEEP')).toBe(false);
-    expect(mayDeleteLocalPhoto('UPLOADED', null)).toBe(false);
+describe('local photo retention', () => {
+  it('always keeps the local copy, with no auto-delete path left', () => {
+    // The "photo storage" setting and its auto-delete option were removed; the
+    // local copy is what Riwayat shows when the device is offline.
+    expect(LOCAL_PHOTO_RETENTION).toBe('SAVE_ALWAYS');
   });
 });

@@ -68,7 +68,12 @@ export function remainingQuota(used: number, isPro: boolean): number | null {
   return Math.max(0, FREE_DAILY_LIMIT - used);
 }
 
-/** Photo is only deletable after the server confirmed upload (NFR-14). */
-export function mayDeleteLocalPhoto(status: PhotoUploadStatus, policy: string | null): boolean {
-  return status === 'UPLOADED' && policy === 'AUTO_DELETE';
-}
+/**
+ * The local photo copy is never deleted after upload.
+ *
+ * There used to be a "photo storage" setting with an auto-delete option. It is
+ * gone: the copy is what lets Riwayat show the photo offline, and the screen that
+ * controlled it confused users more than it helped. The retention_policy column
+ * is still written so older rows keep their shape.
+ */
+export const LOCAL_PHOTO_RETENTION = 'SAVE_ALWAYS';

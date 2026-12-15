@@ -191,7 +191,7 @@ export async function classifyScan(uri: string): Promise<ScanClassificationResul
   return { palmLeaf: true, palmLeafScore, scores: await runCondition(conditionModel, input) };
 }
 
-/** Highest class and its confidence in percent. Caller applies the 75% threshold (SRS 3.1.2). */
+/** Highest class and its confidence in percent. Caller applies the confidence threshold (60%, see backend/app/api/scans.py). */
 export function topCondition(scores: ClassificationScores): { condition: ConditionClass; confidence: number } {
   let condition: ConditionClass = CONDITION_CLASSES[0];
   for (const name of CONDITION_CLASSES) if (scores[name] > scores[condition]) condition = name;

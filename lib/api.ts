@@ -1,5 +1,6 @@
 import { clearLogoutMark, clearTokens, getAccessToken, getRefreshToken, markLogout, saveTokens } from '@/lib/auth-storage';
 import { assertServerAuthorized, setServerAuthorized } from '@/lib/network-authorization';
+import { requiresServerAuthorization } from '@/lib/public-endpoints';
 import { offlineIdentity } from '@/lib/offline-identity';
 import { getDeviceId } from '@/lib/device-identity';
 import { serverImageQualityMessage } from '@/lib/image-quality-errors';
@@ -143,10 +144,15 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
+// Endpoints that must work with no session at all: password recovery and email
+// confirmation are only ever used by someone who cannot sign in yet. They were
+// missing from this list, so the client demanded server authorization first and
+// the request never reached the API — the app reported "periksa koneksi" for what
+// was really a local authorization guard blocking a valid request.
 export async function requestResponse(path: string, init: RequestInit = {}, retry = true, generation = sessionGeneration): Promise<Response> {
   assertSessionGeneration(generation);
   const method = (init.method ?? 'GET').toUpperCase();
-  const requiresAuthorization = !((path === '/auth/login' || path === '/auth/register') && method === 'POST') && !(path === '/users/me' && method === 'GET');
+  const requiresAuthorization = requiresServerAuthorization(path, method);
   if (requiresAuthorization) assertServerAuthorized();
   const headers = new Headers(init.headers);
   if (!headers.has('Accept')) headers.set('Accept', 'application/json');

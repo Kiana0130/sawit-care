@@ -14,7 +14,6 @@ import { insertScan, getScan, incrementLocalUsage, localUsage } from '@/lib/loca
 import { saveLocalPhoto } from '@/lib/scan-photo-store';
 import { syncScan } from '@/lib/scan-sync';
 import { remainingQuota } from '@/lib/local-scan-core';
-import { loadPhotoRetention } from '@/lib/photo-retention';
 
 import { pendingScans } from '@/lib/pending-scan-storage';
 import { useAuth } from '@/providers/auth-provider';
@@ -172,7 +171,6 @@ const bottomInset = useBottomInset();
       // Save locally first, then sync (SDD 3.2 offline-first).
       const clientId = randomUUID();
       const photoUri = await saveLocalPhoto(image.uri);
-      const policy = await loadPhotoRetention(account).catch(() => null);
       await insertScan({
         id: clientId,
         userId: account,
@@ -184,7 +182,8 @@ const bottomInset = useBottomInset();
         model2Version: classification?.model2Version ?? null,
         scannedAt: new Date().toISOString(),
         photoLocalUri: photoUri,
-        retentionPolicy: policy,
+        // Photos are always kept locally now: the setting screen is gone.
+        retentionPolicy: 'SAVE_ALWAYS',
       });
       await incrementLocalUsage(account);
 

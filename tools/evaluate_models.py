@@ -66,7 +66,7 @@ CLASSES = [
 NEGATIVE_DIR = "bukan_daun"
 INPUT_SIDE = 224
 PALM_LEAF_THRESHOLD = 0.7   # lib/classify-model.ts
-CONFIDENCE_THRESHOLD = 75.0  # SRS 1.3.2, applied by the server
+CONFIDENCE_THRESHOLD = 60.0  # backend/app/api/scans.py CONFIDENCE_THRESHOLD
 NFR16_MACRO_F1 = 0.80
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 # Dataset folder names that only separate healthy from sick. Used when the
@@ -322,7 +322,7 @@ def evaluate(dataset: Dataset, model1: Model, model2: Model, verbose: bool = Fal
     binary_matrix = confusion_matrix(binary_truth, binary_guess, binary_labels)
     binary_scores = per_class_scores(binary_matrix, binary_labels)
 
-    # Production view: the server only stores a verdict at or above 75%.
+    # Production view: the server only stores a verdict at or above the threshold.
     reported_truth, reported_guess = [], []
     for row in rows:
         reported = row["reported"]
@@ -399,7 +399,7 @@ def evaluate(dataset: Dataset, model1: Model, model2: Model, verbose: bool = Fal
             "nfr16_pass": macro_f1(binary_scores) >= NFR16_MACRO_F1,
         },
         "production_view": {
-            "note": "Hanya prediksi >= ambang 75% yang disimpan server; sisanya 'belum dapat ditentukan'.",
+            "note": f"Hanya prediksi >= ambang {CONFIDENCE_THRESHOLD:.0f}% yang disimpan server; sisanya 'belum dapat ditentukan'.",
             "covered": len(reported_truth),
             "coverage": len(reported_truth) / len(rows) if rows else 0.0,
             "macro_f1": macro_f1(reported_scores),
@@ -504,7 +504,7 @@ def render_markdown(result: dict) -> str:
         add("")
 
     prod = result["production_view"]
-    add("## Tampilan produksi (ambang 75%)")
+    add(f"## Tampilan produksi (ambang {CONFIDENCE_THRESHOLD:.0f}%)")
     add("")
     add(prod["note"])
     add("")
@@ -553,7 +553,7 @@ def render_markdown(result: dict) -> str:
         )
     if prod["coverage"] < 0.8:
         conclusions.append(
-            f"Hanya {prod['coverage']*100:.1f}% scan yang mencapai ambang 75%; sisanya tampil "
+            f"Hanya {prod['coverage']*100:.1f}% scan yang mencapai ambang {CONFIDENCE_THRESHOLD:.0f}%; sisanya tampil "
             "\"Belum Dapat Ditentukan\". Menurunkan ambang akan menaikkan cakupan tetapi "
             "memperbesar risiko salah diagnosis."
         )
@@ -615,7 +615,7 @@ def main() -> int:
         print(f"Model 2 akurasi       : {cls['accuracy']*100:.1f}%")
         print(f"NFR-16                : {'LULUS' if cls['nfr16_pass'] else 'BELUM LULUS'} "
               f"(butuh >= {NFR16_MACRO_F1:.2f})")
-    print(f"Coverage @75%         : {result['production_view']['coverage']*100:.1f}%")
+    print(f"Coverage @{CONFIDENCE_THRESHOLD:.0f}%         : {result['production_view']['coverage']*100:.1f}%")
     print()
     print(f"Laporan: {out_dir / 'laporan.md'}")
     print(f"Data   : {out_dir / 'hasil.json'}")

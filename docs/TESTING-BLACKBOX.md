@@ -47,13 +47,13 @@
 | BB-B01 | Ambil foto kamera | Scan → Ambil Foto → jepret | Muncul **pratinjau crop**; kotak bisa dibesarkan sampai penuh atau dipersempit | | |
 | BB-B02 | Pilih dari galeri | Scan → Galeri → pilih foto | Muncul pratinjau crop yang sama; bisa disimpan penuh | | |
 | BB-B03 | Petunjuk pemotretan | Buka layar Scan | Petunjuk menyebut satu pelepah utuh, latar kebun terlihat, dan kotak crop boleh penuh | | |
-| BB-B04 | Foto pelepah utuh | Foto satu pelepah dengan latar kebun terlihat | Terklasifikasi dengan confidence ≥ 75% | | |
+| BB-B04 | Foto pelepah utuh | Foto satu pelepah dengan latar kebun terlihat | Terklasifikasi dengan confidence ≥ 60% | | |
 | BB-B05 | Foto bukan daun (FR-31) | Foto meja/laptop/layar | Ditolak Model 1: "Foto bukan daun sawit"; **tidak** tersimpan, kuota **tidak** berkurang | | |
 | BB-B06 | Foto gelap | Foto di tempat sangat minim cahaya | Ditolak dengan pesan terlalu gelap, kuota tidak berkurang | | |
 | BB-B07 | Foto buram | Foto sambil digoyang | Ditolak dengan pesan buram/kurang detail | | |
 | BB-B08 | File bukan gambar | Pilih file .pdf/.txt dari galeri | Ditolak dengan pesan file tidak valid | | |
-| BB-B09 | Confidence di bawah 75% | Foto ambigu (mis. hanya tekstur daun) | Status **Belum ditentukan**, confidence tidak ditampilkan, saran tindak lanjut tidak muncul | | |
-| BB-B10 | Confidence di atas 75% | Foto daun bergejala jelas | Menampilkan nama penyakit + confidence + saran tindak lanjut | | |
+| BB-B09 | Confidence di bawah 60% | Foto ambigu (mis. hanya tekstur daun) | Status **Belum ditentukan**, confidence tidak ditampilkan, saran tindak lanjut tidak muncul | | |
+| BB-B10 | Confidence di atas 60% | Foto daun bergejala jelas | Menampilkan nama penyakit + confidence + saran tindak lanjut | | |
 | BB-B11 | Confidence tepat 75% | (uji backend, lihat whitebox) | Dianggap **ditentukan** (ambang inklusif) | | |
 | BB-B12 | Disklaimer hasil | Buka detail scan | Ada kalimat "hanya menggambarkan bagian daun yang difoto, bukan diagnosis seluruh pohon" | | |
 | BB-B13 | Indikator proses | Tekan Analisis & Simpan | Muncul "Menganalisis foto…" lalu pindah ke detail scan | | |

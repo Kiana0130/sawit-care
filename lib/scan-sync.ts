@@ -1,9 +1,6 @@
 // Drains the local sync queue to the server (SRS 4.25, NFR-18).
 // Metadata and photo states are updated independently so a photo failure never
 // hides a metadata success (NFR-14).
-import { File } from 'expo-file-system';
-import { Platform } from 'react-native';
-
 import { submitScan, ScanApiError, type ScanItem } from '@/lib/scan-api';
 import { getSessionGeneration } from '@/lib/api';
 import {
@@ -13,7 +10,7 @@ import {
   dequeue,
   bumpRetry,
 } from '@/lib/local-scan-db';
-import { mayDeleteLocalPhoto, type LocalScan } from '@/lib/local-scan-core';
+import type { LocalScan } from '@/lib/local-scan-core';
 
 export type SyncOutcome = { synced: number; failed: number; remaining: number };
 
@@ -24,16 +21,6 @@ function isTerminal(error: unknown): boolean {
   if (error.status === 401 || error.status === 408 || error.status === 429) return false;
   if (error.status >= 500) return false;
   return error.status >= 400;
-}
-
-async function deleteLocalPhoto(scan: LocalScan): Promise<void> {
-  if (!scan.photoLocalUri || Platform.OS === 'web') return;
-  try {
-    const file = new File(scan.photoLocalUri);
-    if (file.exists) file.delete();
-  } catch {
-    // Retention cleanup is best effort; the server copy already exists.
-  }
 }
 
 /**
@@ -55,7 +42,6 @@ export async function syncScan(scan: LocalScan, generation = getSessionGeneratio
     await setMetadataStatus(scan.id, 'SYNCED', null);
     await setPhotoStatus(scan.id, scan.photoLocalUri ? 'UPLOADED' : 'NOT_APPLICABLE');
     await dequeue(scan.id);
-    if (mayDeleteLocalPhoto('UPLOADED', scan.retentionPolicy)) await deleteLocalPhoto(scan);
     return item;
   } catch (error) {
     // Record the real reason. A generic "Gagal" hid whether the server rejected

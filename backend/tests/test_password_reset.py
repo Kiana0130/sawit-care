@@ -219,9 +219,24 @@ async def test_reset_page_serves_the_token_without_consuming_it(client, db):
     assert page.status_code == 200
     assert raw in page.text
     assert "sawitcare://reset-password" in page.text
+    # Android launchers that ignore custom schemes still need a way in, and the
+    # copy button must hand over the whole code rather than a truncated preview.
+    assert "intent://reset-password" in page.text
+    assert "package=com.kiana1.sawitcare" in page.text
+    assert 'id="copy"' in page.text
     async with db() as session:
         row = await session.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_refresh_token(raw)))
     assert row is not None and row.used_at is None
+
+
+@pytest.mark.asyncio
+async def test_reset_page_escapes_a_hostile_token(client):
+    """The token comes from the query string, so it must never be trusted."""
+    payload = '<script>alert(1)</script>'
+    page = await client.get("/v1/auth/reset-password", params={"token": payload})
+    assert page.status_code == 200
+    assert "<script>alert(1)</script>" not in page.text
+    assert "&lt;script&gt;" in page.text
 
 
 def test_link_points_at_the_api_not_the_app():

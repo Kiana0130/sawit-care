@@ -65,7 +65,6 @@ function RootLayoutNav() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="result" options={{ title: 'Hasil Pemeriksaan' }} />
           <Stack.Screen name="help" options={{ title: 'Bantuan' }} />
-          <Stack.Screen name="photo-settings" options={{ title: 'Penyimpanan Foto' }} />
           <Stack.Screen name="payments" options={{ title: 'Upgrade ke PRO' }} />
           {/* Without an entry the header falls back to the raw route name ("report"). */}
           <Stack.Screen name="report" options={{ title: 'Buat Laporan' }} />

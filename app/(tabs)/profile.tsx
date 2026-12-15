@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { router, useFocusEffect, type Href } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 
 import { getApiErrorMessage } from '@/lib/api';
 import { showConfirm, showMessage } from '@/lib/feedback';
@@ -106,9 +106,6 @@ const bottomInset = useBottomInset();
         <View style={styles.card}>
           <ProfileRow title="Password" detail="Ubah password akun Anda" action={() => open('password')} disabled={!user || busy} />
         </View>
-        <Text style={styles.section}>PENGATURAN</Text>
-        <Pressable accessibilityRole="button" disabled={!user || busy} onPress={() => router.push('/photo-settings' as Href)} style={styles.primary}><Text style={styles.primaryText}>Foto di perangkat</Text></Pressable>
-        <Text style={styles.hint}>Atur apakah foto scan disimpan di HP setelah terkirim ke server.</Text>
         <Text style={styles.section}>BANTUAN</Text>
         <Pressable accessibilityRole="button" onPress={() => router.push('/help')} style={styles.primary}><Text style={styles.primaryText}>Bantuan dan pertanyaan umum</Text></Pressable>
         <Text style={styles.section}>LANGGANAN</Text>

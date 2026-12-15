@@ -631,7 +631,7 @@ Buka `https://api.domainmu.com/v1/admin`, masukkan `ADMIN_TOKEN`.
 - **Daftar pengguna** — email, paket, PRO sampai kapan, jumlah scan
 - **Beri PRO** — durasi bebas; grant bertumpuk (30 + 30 = 60 hari)
 - **Cabut PRO** — langsung mencabut semua periode aktif
-- **Scan terbaru** — termasuk prediksi tertinggi walau di bawah ambang 75%,
+- **Scan terbaru** — termasuk prediksi tertinggi walau di bawah ambang 60%,
   berguna untuk menilai kualitas model
 
 ---
